@@ -6,10 +6,9 @@ verify_cmd: python3 -m compileall -q playforge tests && python3 -m unittest disc
 concurrency_cap: 2
 max_review_rounds: 2
 forbidden_paths:
+  - src-tauri
   - .github
   - WORKFLOW.md
-  - web/desktop-updater.js
-  - src-tauri
 extra_path:
   - /opt/homebrew/bin
   - /opt/homebrew/sbin

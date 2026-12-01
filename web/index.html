@@ -2,9 +2,19 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="PlayForge — 创意物理小游戏与手绘微缩造景纯离线工坊，一键生成 3:4 小红书成绩晒图海报。" />
+  <meta name="theme-color" content="#FAF7F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="PlayForge" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
   <title>PlayForge 🎮 — 创意物理小游戏 & 小红书 3:4 晒图海报工坊</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="desktop-shell.css" />
   <style>
     .inktown-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .inktown-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
@@ -199,224 +209,142 @@
       .blind10-pill { padding: 7px 4px; }
       .blind10-pill-val { font-size: 12px; }
     }
+    .cake-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .cake-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
+    .cake-rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .cake-round-pill {
+      min-width: 0; padding: 9px 6px; border-radius: 12px; text-align: center;
+      border: 1px solid var(--border); background: #FAF7F0; color: var(--muted);
+      font-size: 12.5px; font-weight: 700; overflow: hidden;
+    }
+    .cake-round-idx { display: block; font-size: 11px; opacity: 0.8; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cake-round-val { display: block; font-size: 13.5px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cake-round-pill.is-current { border-color: var(--coral); background: var(--coral-soft); color: var(--coral); }
+    .cake-round-pill.is-done { border-color: #D6C9B2; background: var(--surface); color: var(--ink); }
+    .cake-round-pill.is-perfect { border-color: var(--jade); background: var(--jade-soft); color: var(--jade); }
+    @media (max-width: 640px) {
+      .cake-head { margin-bottom: 10px; }
+      .cake-hud { font-size: 13.5px; }
+      .cake-rounds { gap: 6px; margin-top: 10px; }
+      .cake-round-pill { padding: 7px 4px; }
+      .cake-round-val { font-size: 12px; }
+    }
+    .hue-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .hue-hud { font-weight: 800; font-size: 14.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .hue-timer-bar {
+      width: 100%; height: 10px; border-radius: 999px; overflow: hidden;
+      background: #EFE7D6; border: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .hue-timer-fill {
+      display: block; height: 100%; width: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--jade), #2E9B76);
+      transition: width 0.08s linear, background-color 0.2s ease;
+    }
+    .hue-timer-fill.is-warn { background: linear-gradient(90deg, var(--gold), #D99B38); }
+    .hue-timer-fill.is-danger { background: linear-gradient(90deg, var(--coral), #D94E41); }
+    .hue-stage {
+      width: 100%; max-width: 440px; margin: 0 auto; padding: 12px;
+      border-radius: 18px; border: 1px solid var(--border); background: #FAF7F0;
+      box-sizing: border-box;
+    }
+    .hue-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px; width: 100%; aspect-ratio: 1 / 1; box-sizing: border-box;
+    }
+    .hue-tile {
+      position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0;
+      padding: 0; border-radius: 12px; border: 2px solid rgba(28, 32, 41, 0.08);
+      cursor: pointer; touch-action: manipulation;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      transition: transform 0.08s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+    }
+    .hue-tile:hover:not(:disabled) { transform: scale(1.018); box-shadow: 0 4px 12px rgba(28, 32, 41, 0.12); }
+    .hue-tile:active:not(:disabled) { transform: scale(0.96); }
+    .hue-tile:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    .hue-tile:disabled { cursor: default; }
+    .hue-tile.is-wrong {
+      border-color: var(--coral);
+      box-shadow: 0 0 0 3px rgba(217, 78, 65, 0.35);
+      animation: hueShake 0.28s ease-in-out;
+    }
+    .hue-tile.is-answer {
+      border-color: var(--ink);
+      box-shadow: 0 0 0 3px #FAF7F0, 0 0 0 6px var(--ink);
+      z-index: 2;
+    }
+    .hue-tile.is-answer::after {
+      content: "★"; position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: clamp(14px, 3vw, 24px); font-weight: 900; color: #FFFFFF;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55); pointer-events: none;
+    }
+    .hue-penalty-note {
+      min-height: 20px; margin: 10px 0 0; text-align: center;
+      font-size: 13px; font-weight: 700; color: var(--muted);
+    }
+    .hue-penalty-note.is-err { color: var(--coral); }
+    .hue-penalty-note.is-ok { color: var(--jade); }
+    @keyframes hueShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      50% { transform: translateX(5px); }
+      75% { transform: translateX(-3px); }
+    }
+    @media (max-width: 640px) {
+      .hue-head { margin-bottom: 10px; }
+      .hue-hud { font-size: 13px; }
+      .hue-stage { padding: 8px; border-radius: 14px; }
+      .hue-grid { gap: 5px; }
+      .hue-tile { border-radius: 8px; }
+    }
   </style>
 </head>
 <body>
-  <div class="app-shell" id="appShell">
-    <!-- 38px Frameless Integrated Topbar (dbx-grade desktop chrome) -->
-    <header class="topbar" data-tauri-drag-region>
-      <div class="tb-left">
-        <div class="brand" data-tauri-drag-region>
-          <div class="logo" aria-hidden="true">
-            <svg class="ico ico-sm" viewBox="0 0 24 24" style="fill:#fff;stroke:none"><polygon points="8 5 19 12 8 19 8 5"/></svg>
-          </div>
+  <div class="pf-desktop-bar" id="pfDesktopBar">
+    <div class="pf-db-left">
+      <span class="pf-db-mark" aria-hidden="true">🎮</span>
+      <span class="pf-db-name">PlayForge</span>
+      <span class="pf-db-tag">创意游乐场</span>
+    </div>
+    <div class="pf-db-drag" id="pfDragSpacer" data-tauri-drag-region aria-hidden="true"></div>
+    <div class="pf-db-right">
+      <button type="button" class="pf-db-update-btn" id="pfDesktopUpdateBtn" title="打开更新中心" aria-label="打开更新中心">
+        <svg class="pf-ico pf-ico-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/></svg>
+        <span class="pf-db-ver" id="pfDesktopUpdateLabel">v0.2.1</span>
+        <span class="pf-db-dot" id="pfDesktopUpdateDot" hidden></span>
+      </button>
+      <div class="pf-win-controls" id="pfWinControls" hidden>
+        <button type="button" class="pf-win-btn" id="pfBtnMin" title="最小化" aria-label="最小化"><svg class="pf-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+        <button type="button" class="pf-win-btn" id="pfBtnMax" title="最大化 / 还原" aria-label="最大化 / 还原"><svg class="pf-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
+        <button type="button" class="pf-win-btn is-close" id="pfBtnClose" title="关闭" aria-label="关闭"><svg class="pf-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">🎮</div>
+        <div>
           <div class="title">PlayForge</div>
-        </div>
-        <span class="tb-sep" aria-hidden="true"></span>
-        <button class="tb-btn active" type="button" id="tbHomeBtn">
-          <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          <span>工作台</span>
-        </button>
-        <button class="tb-btn" type="button" id="tbRandomBtn">
-          <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-          <span>随机挑战</span>
-        </button>
-      </div>
-
-      <div class="tb-drag" id="tbDragSpacer" data-tauri-drag-region></div>
-
-      <div class="tb-right">
-        <button class="tb-ver-pill" type="button" id="pfDesktopUpdateBtn" title="检查客户端更新">
-          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          <span id="pfDesktopUpdateLabel">v0.2.0</span>
-        </button>
-        <button class="tb-ico-btn" type="button" id="btnThemeToggle" title="切换浅色 / 深色主题" aria-label="切换浅色或深色主题">
-          <svg class="ico" id="icoTheme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-        </button>
-        <button class="tb-ico-btn" type="button" id="btnToggleSidebar" title="折叠 / 展开左侧栏" aria-label="折叠或展开左侧栏">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-        </button>
-        <div class="win-controls" id="pfWinControls" hidden>
-          <button class="win-btn" type="button" id="pfWinMin" title="最小化" aria-label="最小化">
-            <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          </button>
-          <button class="win-btn" type="button" id="pfWinMax" title="最大化 / 还原" aria-label="最大化或还原">
-            <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
-          </button>
-          <button class="win-btn close" type="button" id="pfWinClose" title="关闭" aria-label="关闭">
-            <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-          </button>
+          <div class="sub">魔性纯前端小游戏 · 一键生成 3:4 小红书成绩晒图海报</div>
         </div>
       </div>
+      <nav class="tabs" aria-label="游戏切换">
+        <button class="tab active" type="button" id="tabPelican">🚲 鹈鹕骑车平衡</button>
+        <button class="tab" type="button" id="tabOffice">💼 60秒打工人生存</button>
+        <button class="tab" type="button" id="tabCircle">⭕ 完美画圆挑战</button>
+        <button class="tab" type="button" id="tabInkTown">🏘 手绘微缩造景</button>
+        <button class="tab" type="button" id="tabReflex">⚡ 毫秒反应力测试</button>
+        <button class="tab" type="button" id="tabCoffee">☕ 精准手冲咖啡</button>
+        <button class="tab" type="button" id="tabBlind10">⏱ 10秒盲按停表</button>
+        <button class="tab" type="button" id="tabCake">🍰 一刀平分蛋糕</button>
+        <button class="tab" type="button" id="tabHue">👁 色感鹰眼辨色</button>
+        <button class="tab" type="button" id="btnSoundToggle" aria-pressed="true">🔊 音效开</button>
+      </nav>
     </header>
 
-    <!-- 2-Pane Split Desktop Workbench -->
-    <div class="workbench">
-      <aside class="sidebar" aria-label="小游戏导航">
-        <div class="sb-search-wrap">
-          <svg class="ico ico-sm sb-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" class="sb-search" id="sbSearchInput" placeholder="搜索小游戏..." aria-label="搜索小游戏" />
-        </div>
-
-        <div class="sb-section"><span>创意游乐场</span><span>7</span></div>
-        <nav class="tabs" aria-label="游戏切换">
-          <button class="tab active" type="button" id="tabHome" data-search="首页 工作台 概览 overview home">
-            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span class="tab-name">概览工作台</span>
-          </button>
-          <button class="tab" type="button" id="tabPelican" data-search="鹈鹕 骑车 平衡 pelican 物理">
-            <svg class="ico" viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg>
-            <span class="tab-name">鹈鹕骑车平衡</span>
-            <span class="tab-tag">物理</span>
-          </button>
-          <button class="tab" type="button" id="tabOffice" data-search="打工 生存 职场 office 剧情">
-            <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
-            <span class="tab-name">60秒打工人生存</span>
-            <span class="tab-tag">剧情</span>
-          </button>
-          <button class="tab" type="button" id="tabCircle" data-search="画圆 完美 circle 精度">
-            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
-            <span class="tab-name">完美画圆挑战</span>
-            <span class="tab-tag">精度</span>
-          </button>
-          <button class="tab" type="button" id="tabInkTown" data-search="微缩 造景 小镇 inktown 沙盘">
-            <svg class="ico" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-            <span class="tab-name">手绘微缩造景</span>
-            <span class="tab-tag">沙盘</span>
-          </button>
-          <button class="tab" type="button" id="tabReflex" data-search="反应 毫秒 reflex 测速">
-            <svg class="ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span class="tab-name">毫秒反应力测试</span>
-            <span class="tab-tag">反应</span>
-          </button>
-          <button class="tab" type="button" id="tabCoffee" data-search="手冲 咖啡 coffee 物理">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>
-            <span class="tab-name">精准手冲咖啡</span>
-            <span class="tab-tag">手感</span>
-          </button>
-          <button class="tab" type="button" id="tabBlind10" data-search="盲按 停表 10秒 blind10 计时">
-            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg>
-            <span class="tab-name">10秒盲按停表</span>
-            <span class="tab-tag">心算</span>
-          </button>
-        </nav>
-
-        <div class="sb-foot">
-          <button class="tb-btn" style="padding:0 6px;height:24px;font-size:12px" type="button" id="btnSoundToggle" aria-pressed="true">🔊 音效开</button>
-          <span style="font-family:ui-monospace,monospace">3:4 海报引擎</span>
-        </div>
-      </aside>
-
-      <main class="main-pane">
-        <div class="wrap">
-          <!-- dbx-grade Overview Dashboard -->
-          <section id="viewHome">
-            <div class="dash-kpis">
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                  <span>内置小游戏</span>
-                </div>
-                <div class="kpi-val">7</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-                  <span>已留本地纪录</span>
-                </div>
-                <div class="kpi-val" id="kpiRecordsVal">0 / 7</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-head">
-                  <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                  <span>运行架构</span>
-                </div>
-                <div class="kpi-val" style="font-size:19px;padding-top:4px">100% 离线 · 零外链</div>
-              </div>
-            </div>
-
-            <div class="dash-grid">
-              <div class="panel">
-                <div class="panel-head">
-                  <span>快速开始</span>
-                  <span class="sub">点击任意一行直接开玩 · 均支持 3:4 晒图海报</span>
-                </div>
-                <div class="quick-list" id="quickGameList">
-                  <button type="button" class="quick-item" data-launch="tabPelican">
-                    <span class="qi-bar" style="background:#0E8A63"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">鹈鹕骑车平衡（Pelican Ride）</div><div class="qi-sub">侧风物理平衡挑战 · 键盘 ← / → 或触控压重心</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabOffice">
-                    <span class="qi-bar" style="background:#D9483B"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">60 秒打工人生存测试</div><div class="qi-sub">6 轮职场荒诞抉择 · 测出你的隐藏职场人格</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabCircle">
-                    <span class="qi-bar" style="background:#2563EB"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">完美画圆挑战（Perfect Circle）</div><div class="qi-sub">一笔画圆精度打分 · 冲击 98%+ 几何大师段位</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabInkTown">
-                    <span class="qi-bar" style="background:#C47A0A"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">手绘微缩造景（Inkline Town）</div><div class="qi-sub">等距视角手绘小镇沙盘 · 支持 1080P/4K 壁纸导出</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabReflex">
-                    <span class="qi-bar" style="background:#7C3AED"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">毫秒反应力测试（Reflex Bench）</div><div class="qi-sub">5 轮神经反应极速测算 · 锁定最佳毫秒成绩</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabCoffee">
-                    <span class="qi-bar" style="background:#9A5B25"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">精准手冲咖啡（Coffee Pour）</div><div class="qi-sub">3 轮流体惯性控水挑战 · 拿捏黄金萃取水位线</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                  <button type="button" class="quick-item" data-launch="tabBlind10">
-                    <span class="qi-bar" style="background:#0891B2"></span>
-                    <span class="qi-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg></span>
-                    <span class="qi-body"><div class="qi-title">10.00 秒盲按停表（Blind 10.00s）</div><div class="qi-sub">3 秒后遮罩隐藏读数 · 纯凭心算停在 10.00 秒</div></span>
-                    <svg class="ico qi-go" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                </div>
-              </div>
-
-              <div class="panel">
-                <div class="panel-head"><span>常用操作</span></div>
-                <div class="action-list">
-                  <button type="button" class="action-row" id="actRandom">
-                    <svg class="ico" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-                    <span>随机开启一局挑战</span>
-                  </button>
-                  <button type="button" class="action-row" id="actUpdate">
-                    <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-                    <span>检查客户端更新</span>
-                  </button>
-                  <button type="button" class="action-row" id="actTheme">
-                    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
-                    <span>切换浅色 / 深色主题</span>
-                  </button>
-                  <button type="button" class="action-row" id="actSidebar">
-                    <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-                    <span>折叠 / 展开左侧导航栏</span>
-                  </button>
-                </div>
-                <div class="dash-tip">
-                  <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <span>也可在左侧搜索，或按快捷键 1–7 秒切小游。</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- GAME 1: Pelican Ride -->
-    <section id="viewPelican" class="card" hidden>
+    <!-- GAME 1: Pelican Ride -->
+    <section id="viewPelican" class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
         <div>
           <h1 style="margin:0;font-size:20px">🚲 鹈鹕平衡大挑战（Pelican Ride）</h1>
@@ -653,11 +581,59 @@
 
       <div id="blind10Result" class="result-box" hidden></div>
     </section>
+
+    <!-- GAME 8: Perfect Cake Slicer — One-Cut Equal Dessert Challenge -->
+    <section id="viewCake" class="card" hidden>
+      <div class="cake-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">🍰 一刀平分蛋糕（Perfect Cake Slicer）</h2>
+          <div class="sub">共 3 轮不同手绘不规则甜点：按住屏幕一笔拉出直线切刀，尽可能切出 50.0% / 50.0% 完美平分！</div>
         </div>
-      </main>
-    </div>
+        <div class="cake-hud" id="cakeHud">第 1 / 3 轮 · 草莓千层角 · 最高：0.0%</div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="cakeCanvas" width="880" height="440" style="display:block;width:100%;height:auto;touch-action:none;cursor:crosshair"></canvas>
+      </div>
+
+      <div class="cake-rounds" id="cakeRounds" aria-label="3 轮切蛋糕精准度记录"></div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnResetCake">重新切糕</button>
+        <button class="btn btn-jade" type="button" id="btnPosterCake" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="cakeResult" class="result-box" hidden></div>
+    </section>
+
+    <!-- GAME 9: Color Hue Eagle Eye — 45s Odd-Color-Out Visual Acuity Challenge -->
+    <section id="viewHue" class="card" hidden>
+      <div class="hue-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">👁 色感鹰眼辨色（Color Hue Eagle Eye）</h2>
+          <div class="sub">45 秒限时冲关：找出唯一颜色不同的色块，网格从 2×2 升至 7×7，点错倒扣 2 秒！</div>
+        </div>
+        <div class="hue-hud" id="hueHud">第 1 关 · 剩余 45.0s · 连击 0 · 最高 0 关</div>
+      </div>
+
+      <div class="hue-timer-bar" aria-label="剩余时间进度条">
+        <span class="hue-timer-fill" id="hueTimerFill"></span>
+      </div>
+
+      <div class="hue-stage">
+        <div class="hue-grid" id="hueGrid" role="group" aria-label="辨色色块棋盘"></div>
+        <p class="hue-penalty-note" id="hueHint">点击「开始 / 再来一局」或直接点选色块开始 45 秒鹰眼测试</p>
+      </div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnStartHue">开始 / 再来一局</button>
+        <button class="btn btn-jade" type="button" id="btnPosterHue" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="hueResult" class="result-box" hidden></div>
+    </section>
   </div>
   <script src="app.js"></script>
-  <script src="desktop-updater.js" defer></script>
+  <script src="desktop-shell.js" defer></script>
 </body>
 </html>

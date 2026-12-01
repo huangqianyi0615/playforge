@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
+import struct
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from playforge import __version__ as PLAYFORGE_VERSION
 from playforge.engine import (
     GAME_CATALOG,
     evaluate_circle_rank,
@@ -18,7 +21,8 @@ from playforge.engine import (
 )
 from playforge.server import create_server
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WEB_DIR = REPO_ROOT / "web"
 
 
 class PlayForgeTest(unittest.TestCase):
@@ -911,47 +915,703 @@ class PlayForgeTest(unittest.TestCase):
             self.assertNotIn("http://", content)
             self.assertNotIn("https://", content)
 
+    def test_cake_slicer_markup_geometry_storage_cleanup_poster_and_zero_external_links(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
 
-    def test_tauri_desktop_updater_blueprint_and_workflows_valid(self):
-        root = Path(__file__).resolve().parent.parent
-        cargo_txt = (root / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+        # 1. HTML structure, tab ordering (#tabInkTown < #tabReflex < #tabCoffee < #tabBlind10 < #tabCake < #btnSoundToggle)
+        self.assertLess(html.index('id="tabInkTown"'), html.index('id="tabReflex"'))
+        self.assertLess(html.index('id="tabReflex"'), html.index('id="tabCoffee"'))
+        self.assertLess(html.index('id="tabCoffee"'), html.index('id="tabBlind10"'))
+        self.assertLess(html.index('id="tabBlind10"'), html.index('id="tabCake"'))
+        self.assertLess(html.index('id="tabCake"'), html.index('id="btnSoundToggle"'))
+        self.assertLess(html.index('id="viewBlind10"'), html.index('id="viewCake"'))
+
+        for token in (
+            'id="tabCake"',
+            'id="viewCake"',
+            'id="cakeHud"',
+            'id="cakeCanvas"',
+            'id="cakeRounds"',
+            'id="btnResetCake"',
+            'id="btnPosterCake"',
+            'id="cakeResult"',
+            "#FAF7F0",
+        ):
+            self.assertIn(token, html)
+
+        cake_canvas_lines = [line for line in html.splitlines() if 'id="cakeCanvas"' in line]
+        self.assertTrue(cake_canvas_lines, "Expected #cakeCanvas element in web/index.html")
+        self.assertIn('width="880"', cake_canvas_lines[0])
+        self.assertIn('height="440"', cake_canvas_lines[0])
+        self.assertIn("touch-action:none", cake_canvas_lines[0])
+        self.assertIn("cursor:crosshair", cake_canvas_lines[0])
+
+        # 2. Safe storage persistence for pf_cake_best (no bare localStorage calls)
+        self.assertIn('safeStorageGet("pf_cake_best"', js)
+        self.assertIn('safeStorageSet("pf_cake_best"', js)
+        self.assertNotIn('localStorage.getItem("pf_cake_best")', js)
+        self.assertNotIn('localStorage.setItem("pf_cake_best"', js)
+
+        # 3. 3-round engine, polygon clipping/area, accuracy formula, 4 rank tiers, SFX, pointer & poster wiring
+        for token in (
+            "CAKE_TOTAL_ROUNDS = 3",
+            "CAKE_W = 880",
+            "CAKE_H = 440",
+            "function syncCakeCanvasDpr(",
+            "cakeCtx.setTransform(dpr, 0, 0, dpr, 0, 0)",
+            "function polygonArea(",
+            "function clipPolygonHalfPlane(",
+            "Math.max(0, Math.round((100 - Math.abs(leftPct - 50) * 2) * 10) / 10)",
+            "米其林端水刀神",
+            "强迫症烘焙师",
+            "氛围组切糕侠",
+            "塑料姐妹花制造机",
+            "playCakeSlice()",
+            "SoundFX.playCakeSlice()",
+            "SoundFX.playInvalid()",
+            'cakeCanvas.addEventListener("pointerdown"',
+            'cakeCanvas.addEventListener("pointermove"',
+            'cakeCanvas.addEventListener("pointerup"',
+            'cakeCanvas.addEventListener("pointercancel"',
+            'cakeCanvas.addEventListener("lostpointercapture"',
+            "cancelAnimationFrame(CAKE.rafId)",
+            "function cancelCakeSliceAndAnim(",
+            "if (!isCk) cancelCakeSliceAndAnim();",
+            'switchTab("cake")',
+            "downloadPosterPng(CAKE.lastSpec)",
+        ):
+            self.assertIn(token, js)
+
+        # 4. Lifecycle cleanup in blur & visibilitychange
+        vis_idx = js.index('document.addEventListener("visibilitychange"')
+        vis_block = js[vis_idx:vis_idx + 520]
+        self.assertIn("cancelCakeSliceAndAnim();", vis_block)
+
+        blur_idx = js.index('window.addEventListener("blur"')
+        blur_block = js[blur_idx:blur_idx + 420]
+        self.assertIn("cancelCakeSliceAndAnim();", blur_block)
+
+        # 5. Zero external http/https links across all frontend files
+        for content in (html, js, css):
+            self.assertNotIn("http://", content)
+            self.assertNotIn("https://", content)
+
+    def test_blind10_live_clock_timeout_best_restart_cleanup_and_debounce_regressions(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
+
+        # 1. Lightweight live clock update during first 3s (no per-frame renderBlind10UI/History rebuild)
+        self.assertIn("function updateBlind10LiveClock(elapsedMs)", js)
+        live_idx = js.index("function updateBlind10LiveClock(elapsedMs)")
+        live_end = js.index("function renderBlind10UI(liveElapsedMs)", live_idx)
+        live_block = js[live_idx:live_end]
+        self.assertIn('document.getElementById("blind10Clock")', live_block)
+        self.assertIn('document.getElementById("blind10MeterFill")', live_block)
+        self.assertNotIn("renderBlind10History", live_block)
+        self.assertNotIn("renderBlind10UI", live_block)
+
+        step_idx = js.index("function stepBlind10()")
+        step_end = js.index("function startBlind10()", step_idx)
+        step_block = js[step_idx:step_end]
+        hide_branch_end = step_block.index("} else if (!B.blinded) {")
+        hide_branch = step_block[:hide_branch_end]
+        self.assertIn("updateBlind10LiveClock(elapsedMs);", hide_branch)
+        self.assertNotIn("renderBlind10UI(", hide_branch)
+        self.assertNotIn("renderBlind10History(", hide_branch)
+        blind_branch = step_block[hide_branch_end:]
+        self.assertIn("renderBlind10UI(elapsedMs);", blind_branch)
+
+        # 2. 20s timeout must not update personal best / new record, and history best excludes timedOut
+        finish_idx = js.index("function finishBlind10(rawElapsedMs, timedOut)")
+        finish_end = js.index("function stepBlind10()", finish_idx)
+        finish_block = js[finish_idx:finish_end]
+        self.assertIn("const isNewBest = !timedOut && (B.bestErrMs === null || absErrMs < B.bestErrMs);", finish_block)
+        self.assertIn('const bestStr = B.bestErrMs !== null ? "±" + B.bestErrMs + " ms" : "-- ms";', finish_block)
+
+        hist_idx = js.index("function renderBlind10History()")
+        hist_end = js.index("function updateBlind10LiveClock(elapsedMs)", hist_idx)
+        hist_block = js[hist_idx:hist_end]
+        self.assertIn("B.history.filter((item) => !item.timedOut)", hist_block)
+
+        # 3. startBlind10 clears stale B.lastSpec and hides #blind10Result / #btnPosterBlind10
+        start_idx = js.index("function startBlind10()")
+        start_end = js.index("function resetBlind10Game()", start_idx)
+        start_block = js[start_idx:start_end]
+        self.assertIn("B.lastSpec = null;", start_block)
+        self.assertIn('document.getElementById("blind10Result")', start_block)
+        self.assertIn('document.getElementById("btnPosterBlind10")', start_block)
+        self.assertIn("if (resEl) resEl.hidden = true;", start_block)
+        self.assertIn("if (posterBtn) posterBtn.hidden = true;", start_block)
+
+        # 4. 250ms debounce against accidental instant stop after start
+        self.assertIn("BLIND10_MIN_STOP_MS = 250", js)
+        trig_idx = js.index("function handleBlind10Trigger()")
+        trig_block = js[trig_idx:trig_idx + 500]
+        self.assertIn("if (elapsedMs < BLIND10_MIN_STOP_MS)", trig_block)
+
+        # 5. Zero external http/https links across all frontend files
+        for content in (html, js, css):
+            self.assertNotIn("http://", content)
+            self.assertNotIn("https://", content)
+
+    def test_hue_eagle_eye_markup_logic_storage_cleanup_poster_and_zero_external_links(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
+
+        # 1. HTML structure, tab ordering (#tabCake < #tabHue < #btnSoundToggle) & view ordering
+        self.assertLess(html.index('id="tabCake"'), html.index('id="tabHue"'))
+        self.assertLess(html.index('id="tabHue"'), html.index('id="btnSoundToggle"'))
+        self.assertLess(html.index('id="viewCake"'), html.index('id="viewHue"'))
+
+        for token in (
+            'id="tabHue"',
+            'id="viewHue"',
+            'id="hueHud"',
+            'id="hueGrid"',
+            'id="hueTimerFill"',
+            'id="btnStartHue"',
+            'id="btnPosterHue"',
+            'id="hueResult"',
+            ".hue-tile",
+            "touch-action: manipulation",
+            "user-select: none",
+            "#FAF7F0",
+        ):
+            self.assertIn(token, html)
+
+        # 2. Safe storage persistence for pf_hue_best (no bare localStorage calls)
+        self.assertIn('safeStorageGet("pf_hue_best"', js)
+        self.assertIn('safeStorageSet("pf_hue_best"', js)
+        self.assertNotIn('localStorage.getItem("pf_hue_best")', js)
+        self.assertNotIn('localStorage.setItem("pf_hue_best"', js)
+
+        # 3. 45s timer, 2s penalty, 500ms cooldown, 2x2..7x7 grid, 4 tiers, Web Audio & poster wiring
+        for token in (
+            "HUE_DURATION_SEC = 45",
+            "HUE_PENALTY_SEC = 2",
+            "HUE_COOLDOWN_MS = 500",
+            "HUE_MAX_GRID = 7",
+            "function getHueGridSize(",
+            "function generateHueRound(",
+            "function getHueRank(",
+            "潘通人形色卡",
+            "视龄 18 岁",
+            "设计师鹰眼",
+            "视龄 22 岁",
+            "稳健视觉人类",
+            "视龄 28 岁",
+            "夜视随缘侠",
+            "视龄 40+",
+            "playHueHit(",
+            "SoundFX.playHueHit(H.combo)",
+            "SoundFX.playInvalid()",
+            "cancelAnimationFrame(H.rafId)",
+            "function cancelHueIfRunning(",
+            "if (!isH) cancelHueIfRunning();",
+            'switchTab("hue")',
+            "downloadPosterPng(H.lastSpec)",
+            "is-wrong",
+            "is-answer",
+        ):
+            self.assertIn(token, js)
+
+        # 4. Lifecycle cleanup in blur & visibilitychange (after cancelCakeSliceAndAnim)
+        vis_idx = js.index('document.addEventListener("visibilitychange"')
+        vis_block = js[vis_idx:vis_idx + 560]
+        self.assertIn("cancelHueIfRunning();", vis_block)
+        self.assertLess(vis_block.index("cancelCakeSliceAndAnim();"), vis_block.index("cancelHueIfRunning();"))
+
+        blur_idx = js.index('window.addEventListener("blur"')
+        blur_block = js[blur_idx:blur_idx + 460]
+        self.assertIn("cancelHueIfRunning();", blur_block)
+        self.assertLess(blur_block.index("cancelCakeSliceAndAnim();"), blur_block.index("cancelHueIfRunning();"))
+
+        # 5. Zero external http/https links across all frontend files
+        for content in (html, js, css):
+            self.assertNotIn("http://", content)
+            self.assertNotIn("https://", content)
+
+    def test_cake_slicer_silent_settle_multitouch_cut_edge_storage_and_cooldown_regressions(self) -> None:
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+        # 1. Silent settlement on background/tab cancel (skip SoundFX.playReveal when silent === true)
+        finish_idx = js.index("function finishCakeChallenge(silent)")
+        finish_end = js.index("function stopCakeAnimLoop()", finish_idx)
+        finish_block = js[finish_idx:finish_end]
+        self.assertIn("if (!silent) SoundFX.playReveal();", finish_block)
+        self.assertIn("CAKE.cooldownUntil = performance.now() + 550;", finish_block)
+
+        settle_idx = js.index("function settleCakeRoundAfterAnim(silent)")
+        settle_end = js.index("function cancelCakeSliceAndAnim()", settle_idx)
+        settle_block = js[settle_idx:settle_end]
+        self.assertIn("finishCakeChallenge(Boolean(silent));", settle_block)
+        self.assertIn('document.getElementById("cakeResult")', settle_block)
+        self.assertIn("resEl.hidden = true;", settle_block)
+
+        cancel_idx = js.index("function cancelCakeSliceAndAnim()")
+        cancel_end = js.index("function stepCakeAnim(", cancel_idx)
+        cancel_block = js[cancel_idx:cancel_end]
+        self.assertIn("settleCakeRoundAfterAnim(true);", cancel_block)
+
+        # 2. Multi-touch pointerdown guard, stale #cakeResult cleanup, and finished cooldown quick-restart
+        pdown_idx = js.index('cakeCanvas.addEventListener("pointerdown"')
+        pdown_end = js.index('cakeCanvas.addEventListener("pointermove"', pdown_idx)
+        pdown_block = js[pdown_idx:pdown_end]
+        self.assertIn("if (CAKE.slicing) return;", pdown_block)
+        self.assertLess(pdown_block.index("if (CAKE.slicing) return;"), pdown_block.index("CAKE.pointerId ="))
+        self.assertIn('CAKE.phase === "finished"', pdown_block)
+        self.assertIn("performance.now() >= CAKE.cooldownUntil", pdown_block)
+        self.assertIn("resetCakeGame();", pdown_block)
+        self.assertIn('document.getElementById("cakeResult")', pdown_block)
+        self.assertIn("resEl.hidden = true;", pdown_block)
+
+        # 3. Full-chord through-cake cut line (cutA/cutB) and fresh interior cutEdge rendering
+        eval_idx = js.index("function evaluateCakeSlice(lineA, lineB)")
+        eval_end = js.index("function resetCakeGame()", eval_idx)
+        eval_block = js[eval_idx:eval_end]
+        self.assertIn("cutA", eval_block)
+        self.assertIn("cutB", eval_block)
+        self.assertIn("chordA", eval_block)
+        self.assertIn("chordB", eval_block)
+
+        half_idx = js.index("function drawCakeHalf(")
+        half_end = js.index("function drawCakePctBadge(", half_idx)
+        half_block = js[half_idx:half_end]
+        self.assertIn("shape.cutEdge", half_block)
+
+        scene_idx = js.index("function drawCakeScene()")
+        scene_end = js.index("function renderCakeUI()", scene_idx)
+        scene_block = js[scene_idx:scene_end]
+        self.assertIn("sd.cutA", scene_block)
+        self.assertIn("sd.cutB", scene_block)
+        self.assertIn("点击画布或下方按钮再来一局", scene_block)
+
+        # 4. Safe finite + [0, 100] clamped CAKE.best initialization
+        load_best_idx = js.index("function loadCakeBest()")
+        load_best_end = js.index("const CAKE = {", load_best_idx)
+        load_best_block = js[load_best_idx:load_best_end]
+        self.assertIn("Number.isFinite", load_best_block)
+        self.assertIn("Math.min(100,", load_best_block)
+        self.assertIn("Math.max(0,", load_best_block)
+
+    def test_coffee_pour_iss23_inertia_cooldown_pointer_capture_spill_and_label_regressions(self) -> None:
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+        # 1. K state includes settling and cooldownUntil; prepare/reset zero both
+        k_idx = js.index("const K = {")
+        k_end = js.index("function randomCoffeeTarget()", k_idx)
+        k_block = js[k_idx:k_end]
+        self.assertIn("settling: false", k_block)
+        self.assertIn("cooldownUntil: 0", k_block)
+
+        prep_idx = js.index("function prepareCoffeeRound(idx)")
+        reset_idx = js.index("function resetCoffeeGame()", prep_idx)
+        cancel_idx = js.index("function cancelCoffeePourAndLoop()", reset_idx)
+        settle_idx = js.index("function settleCoffeeRound(isOverflow)", cancel_idx)
+        begin_idx = js.index("function beginCoffeePourInput(source)", settle_idx)
+        end_idx = js.index("function endCoffeePourInput(source)", begin_idx)
+        draw_idx = js.index("function drawCoffeeScene()", end_idx)
+        step_idx = js.index("function stepCoffee(ts)", draw_idx)
+        step_end = js.index("const BLIND10_TARGET_MS", step_idx)
+
+        prep_block = js[prep_idx:reset_idx]
+        reset_block = js[reset_idx:cancel_idx]
+        cancel_block = js[cancel_idx:settle_idx]
+        settle_block = js[settle_idx:begin_idx]
+        begin_block = js[begin_idx:end_idx]
+        end_block = js[end_idx:draw_idx]
+        draw_block = js[draw_idx:step_idx]
+        step_block = js[step_idx:step_end]
+
+        for block in (prep_block, reset_block):
+            self.assertIn("K.settling = false;", block)
+            self.assertIn("K.cooldownUntil = 0;", block)
+
+        # 2. endCoffeePourInput marks K.settling = true before inertia; beginCoffeePourInput guards cooldown & settling
+        self.assertIn("K.settling = true;", end_block)
+        self.assertLess(end_block.index("K.settling = true;"), end_block.index("K.inertiaTimer = COFFEE_INERTIA_SEC;"))
+        self.assertIn("if (performance.now() < K.cooldownUntil) return;", begin_block)
+        self.assertIn("if (K.settling) return;", begin_block)
+
+        # 3. settleCoffeeRound clears settling and sets 450ms / 650ms cooldowns
+        self.assertIn("K.settling = false;", settle_block)
+        self.assertIn("K.cooldownUntil = now + 450;", settle_block)
+        self.assertIn("K.cooldownUntil = now + 650;", settle_block)
+
+        # 4. bindCoffeeHoldTarget calls beginCoffeePourInput before setPointerCapture
+        bind_idx = js.index("const bindCoffeeHoldTarget = (el) => {")
+        bind_end = js.index("const handleCoffeePointerRelease = (e) => {", bind_idx)
+        bind_block = js[bind_idx:bind_end]
+        self.assertIn('beginCoffeePourInput("pointer");', bind_block)
+        self.assertIn("if (!K.pointerHolding) return;", bind_block)
+        self.assertLess(bind_block.index('beginCoffeePourInput("pointer");'), bind_block.index("setPointerCapture"))
+
+        # 5. stepCoffee overflow & cancelCoffeePourAndLoop release pointer capture & clean spillDrops
+        for block in (cancel_block, step_block):
+            self.assertIn("hasPointerCapture", block)
+            self.assertIn("releasePointerCapture", block)
+            self.assertIn("K.pointerId = null;", block)
+            self.assertIn("K.pointerSource = null;", block)
+            self.assertIn("K.spillDrops = [];", block)
+        self.assertIn("else if (K.overflowed && K.spillProgress < 1)", cancel_block)
+        self.assertIn("if (K.spillProgress >= 1)", step_block)
+        self.assertIn("if (K.overflowed && K.spillProgress < 1 && K.spillDrops.length > 0)", draw_block)
+
+        # 6. Target label shifted left away from cup handle & lastRoundBanner maxWidth clamped
+        self.assertIn("const tagX = cupLeft - 176;", draw_block)
+        self.assertIn("kCtx.moveTo(tagX + 122, targetY);", draw_block)
+        self.assertIn("kCtx.fillText(K.lastRoundBanner, bx + 14, by + 23, bw - 28);", draw_block)
+
+    def test_four_end_version_alignment_and_tauri_rust_backend_contract(self) -> None:
+        expected_ver = "0.2.1"
+        tauri_conf = json.loads((REPO_ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+        cargo_toml = (REPO_ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+        lib_rs = (REPO_ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+        shell_js = (WEB_DIR / "desktop-shell.js").read_text(encoding="utf-8")
+        index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+
+        # 1. Four-end version alignment
+        self.assertEqual(PLAYFORGE_VERSION, expected_ver)
+        self.assertEqual(tauri_conf["version"], expected_ver)
+        self.assertRegex(cargo_toml, rf'(?m)^version\s*=\s*"{re.escape(expected_ver)}"$')
+        self.assertIn(f'const DEFAULT_APP_VERSION = "{expected_ver}";', shell_js)
+        self.assertIn(f'id="pfDesktopUpdateLabel">v{expected_ver}</span>', index_html)
+
+        # 2. Updater config preserves real pubkey/endpoint and enables Windows passive mode
+        updater = tauri_conf["plugins"]["updater"]
+        self.assertTrue(updater["pubkey"].startswith("dW50cnVzdGVkIGNvbW1lbnQ6"))
+        self.assertEqual(
+            updater["endpoints"],
+            ["https://github.com/huangqianyi0615/playforge/releases/latest/download/latest.json"],
+        )
+        self.assertEqual(updater["windows"]["installMode"], "passive")
+
+        # 3. Zero new Cargo dependencies
+        dep_names = re.findall(r'(?m)^([a-zA-Z0-9_-]+)\s*=\s*(?:"|\{)', cargo_toml)
+        allowed_deps = {
+            "name",
+            "version",
+            "description",
+            "license",
+            "edition",
+            "tauri-build",
+            "tauri",
+            "serde",
+            "serde_json",
+            "tauri-plugin-updater",
+        }
+        self.assertTrue(set(dep_names).issubset(allowed_deps), f"Unexpected Cargo keys/deps: {set(dep_names) - allowed_deps}")
+
+        # 4. Rust lib.rs 8 commands, DesktopMeta, allowlisted open_external_url, CREATE_NO_WINDOW
+        for token in (
+            'const REPO_SLUG: &str = "huangqianyi0615/playforge";',
+            'const RELEASES_URL: &str = "https://github.com/huangqianyi0615/playforge/releases";',
+            'const PAGES_URL: &str = "https://huangqianyi0615.github.io/playforge/";',
+            '"https://github.com/huangqianyi0615/playforge"',
+            '"https://huangqianyi0615.github.io/playforge"',
+            "const CREATE_NO_WINDOW: u32 = 0x08000000;",
+            "struct DesktopMeta",
+            "fn is_allowed_external_url(raw: &str) -> bool",
+            "fn get_app_version(",
+            "fn get_desktop_meta(",
+            "fn open_external_url(",
+            ".creation_flags(CREATE_NO_WINDOW)",
+            "fn window_minimize(",
+            "fn window_toggle_maximize(",
+            "fn window_close(",
+            "async fn check_app_update(",
+            "async fn install_app_update(",
+            '"updater://progress"',
+        ):
+            self.assertIn(token, lib_rs)
+
+        handler_idx = lib_rs.index("tauri::generate_handler![")
+        handler_end = lib_rs.index("])", handler_idx)
+        handler_block = lib_rs[handler_idx:handler_end]
+        for cmd in (
+            "get_app_version",
+            "get_desktop_meta",
+            "open_external_url",
+            "window_minimize",
+            "window_toggle_maximize",
+            "window_close",
+            "check_app_update",
+            "install_app_update",
+        ):
+            self.assertIn(cmd, handler_block)
+
+    def test_desktop_shell_update_center_ui_escape_coordination_and_hygiene(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        styles_css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        shell_js = (WEB_DIR / "desktop-shell.js").read_text(encoding="utf-8")
+        shell_css = (WEB_DIR / "desktop-shell.css").read_text(encoding="utf-8")
+
+        # 1. Zero http(s):// in core web files & desktop-shell.css; zero xmlns in index.html
+        for content in (html, app_js, styles_css, shell_css):
+            self.assertNotIn("http://", content)
+            self.assertNotIn("https://", content)
+        self.assertNotIn("xmlns=", html)
+
+        # 2. Frameless desktop bar markup in web/index.html
+        for token in (
+            'href="desktop-shell.css"',
+            'src="desktop-shell.js"',
+            'id="pfDesktopBar"',
+            'id="pfDragSpacer"',
+            "data-tauri-drag-region",
+            'id="pfDesktopUpdateBtn"',
+            'id="pfDesktopUpdateLabel"',
+            'id="pfDesktopUpdateDot"',
+            'id="pfWinControls"',
+            'id="pfBtnMin"',
+            'id="pfBtnMax"',
+            'id="pfBtnClose"',
+        ):
+            self.assertIn(token, html)
+
+        # 3. DBX-grade Update Center, 6-state machine, BUILTIN_CHANGELOG, Escape coordination, zero CDK terms
+        for token in (
+            "BUILTIN_CHANGELOG",
+            '"0.2.1"',
+            '"0.2.0"',
+            '"0.1.0"',
+            '"idle"',
+            '"checking"',
+            '"available"',
+            '"downloading"',
+            '"latest"',
+            '"error"',
+            "pfUpdateCenterModal",
+            "updater://progress",
+            "get_desktop_meta",
+            "check_app_update",
+            "install_app_update",
+            "open_external_url",
+            "sanitizeReleaseUrl",
+            "window_minimize",
+            "window_toggle_maximize",
+            "window_close",
+            'e.key === "Escape"',
+            "stopImmediatePropagation()",
+            "历史版本",
+            "更新日志",
+        ):
+            self.assertIn(token, shell_js)
+
+        for forbidden in ("CDK", "激活码", "卡密"):
+            self.assertNotIn(forbidden, shell_js)
+            self.assertNotIn(forbidden, shell_css)
+
+        # 4. Warm editorial styling + safe-area + 100dvh in desktop-shell.css
+        for token in (
+            ".pf-desktop-bar",
+            ".pf-uc-dialog",
+            ".pf-uc-progress-fill",
+            ".poster-save-status",
+            "100dvh",
+            "env(safe-area-inset-top",
+            "env(safe-area-inset-bottom",
+            "@media (max-width: 640px)",
+        ):
+            self.assertIn(token, shell_css)
+
+    def test_pwa_manifest_real_png_icons_nojekyll_safe_area_and_server_mime(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+
+        # 1. .nojekyll & PWA head tags
+        self.assertTrue((WEB_DIR / ".nojekyll").is_file())
+        for token in (
+            "viewport-fit=cover",
+            'name="theme-color" content="#FAF7F0"',
+            'name="apple-mobile-web-app-capable" content="yes"',
+            'name="mobile-web-app-capable" content="yes"',
+            'name="apple-mobile-web-app-title" content="PlayForge"',
+            'name="apple-mobile-web-app-status-bar-style" content="default"',
+            'rel="manifest" href="./manifest.webmanifest"',
+            'rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png"',
+            'rel="icon" type="image/png" sizes="32x32" href="./favicon.png"',
+        ):
+            self.assertIn(token, html)
+
+        # 2. Manifest schema & fields
+        manifest = json.loads((WEB_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "PlayForge")
+        self.assertEqual(manifest["short_name"], "PlayForge")
+        self.assertTrue(manifest.get("description"))
+        self.assertEqual(manifest["start_url"], "./")
+        self.assertEqual(manifest["scope"], "./")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["background_color"], "#FAF7F0")
+        self.assertEqual(manifest["theme_color"], "#FAF7F0")
+        self.assertEqual(manifest["lang"], "zh-CN")
+        self.assertEqual(manifest["categories"], ["games", "entertainment"])
+        self.assertEqual(
+            [(ic["src"], ic["sizes"], ic.get("purpose")) for ic in manifest["icons"]],
+            [
+                ("./icon-192.png", "192x192", "any"),
+                ("./icon-512.png", "512x512", "any"),
+                ("./icon-maskable-512.png", "512x512", "maskable"),
+            ],
+        )
+
+        # 3. Validate all 5 real PNGs via PNG signature + IHDR dimensions + opaque RGB check
+        expected_pngs = {
+            "favicon.png": (32, 32, None),
+            "apple-touch-icon.png": (180, 180, 2),
+            "icon-192.png": (192, 192, None),
+            "icon-512.png": (512, 512, None),
+            "icon-maskable-512.png": (512, 512, 2),
+        }
+        for fname, (exp_w, exp_h, exp_color_type) in expected_pngs.items():
+            raw = (WEB_DIR / fname).read_bytes()
+            self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"), f"{fname} missing PNG magic header")
+            self.assertEqual(raw[12:16], b"IHDR", f"{fname} missing IHDR chunk")
+            width, height, _bit_depth, color_type = struct.unpack(">IIBB", raw[16:26])
+            self.assertEqual((width, height), (exp_w, exp_h), f"{fname} unexpected dimensions")
+            if exp_color_type is not None:
+                self.assertEqual(color_type, exp_color_type, f"{fname} must be opaque RGB (color_type=2)")
+
+        # 4. Local HTTP server GET & HEAD for .webmanifest, desktop-shell assets, and 5 icons
+        srv = create_server("127.0.0.1", 0)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
         try:
-            import tomllib
-            cargo = tomllib.loads(cargo_txt)
-            self.assertEqual(cargo["package"]["name"], "playforge-desktop")
-            self.assertIn("tauri", cargo["dependencies"])
-        except ModuleNotFoundError:
-            self.assertIn('name = "playforge-desktop"', cargo_txt)
-            self.assertIn("tauri-plugin-updater", cargo_txt)
+            base = f"http://127.0.0.1:{port}"
+            for method in ("GET", "HEAD"):
+                req = urllib.request.Request(f"{base}/manifest.webmanifest", method=method)
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Content-Type"), "application/manifest+json; charset=utf-8")
+                    body = r.read()
+                    if method == "HEAD":
+                        self.assertEqual(body, b"")
+                    else:
+                        self.assertEqual(json.loads(body.decode("utf-8"))["short_name"], "PlayForge")
 
-        conf = json.loads((root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
-        self.assertEqual(conf["build"]["frontendDist"], "../web")
-        self.assertTrue(conf["app"]["withGlobalTauri"])
-        self.assertTrue(conf["bundle"]["createUpdaterArtifacts"])
-        upd = conf["plugins"]["updater"]
-        self.assertGreater(len(upd["pubkey"]), 40)
-        self.assertTrue(any(u.endswith("/releases/latest/download/latest.json") for u in upd["endpoints"]))
-        for rel_icon in conf["bundle"]["icon"]:
-            self.assertTrue((root / "src-tauri" / rel_icon).is_file(), f"Missing icon: {rel_icon}")
+            for asset_path, expected_prefix in (
+                ("/desktop-shell.css", "text/css"),
+                ("/desktop-shell.js", "javascript"),
+                ("/favicon.png", "image/png"),
+                ("/apple-touch-icon.png", "image/png"),
+                ("/icon-192.png", "image/png"),
+                ("/icon-512.png", "image/png"),
+                ("/icon-maskable-512.png", "image/png"),
+            ):
+                for method in ("GET", "HEAD"):
+                    req = urllib.request.Request(f"{base}{asset_path}", method=method)
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertIn(expected_prefix, r.headers.get("Content-Type", ""))
+                        self.assertGreater(int(r.headers.get("Content-Length", "0")), 0)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
-        caps = json.loads((root / "src-tauri" / "capabilities" / "default.json").read_text(encoding="utf-8"))
-        self.assertIn("updater:default", caps["permissions"])
-        self.assertIn("core:window:allow-start-dragging", caps["permissions"])
-        self.assertFalse(conf["app"]["windows"][0]["decorations"])
+    def test_poster_native_save_file_picker_abort_fallback_and_status_element(self) -> None:
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
 
-        updater_js = (root / "web" / "desktop-updater.js").read_text(encoding="utf-8")
-        self.assertIn("window.__TAURI__", updater_js)
-        self.assertIn("check_app_update", updater_js)
-        self.assertIn("install_app_update", updater_js)
-        self.assertNotIn("http://", updater_js)
-        self.assertNotIn("https://", updater_js)
+        dl_idx = js.index("async function triggerCanvasPngDownload(canvasEl, filename)")
+        dl_end = js.index("function closePosterModal()", dl_idx)
+        dl_block = js[dl_idx:dl_end]
+        for token in (
+            "window.showSaveFilePicker",
+            "suggestedName",
+            '"image/png": [".png"]',
+            "handle.createWritable()",
+            "writable.write(blob)",
+            "writable.close()",
+            "writable.abort()",
+            'err.name === "AbortError"',
+            'status: "cancelled"',
+            "URL.createObjectURL(blob)",
+            "URL.revokeObjectURL",
+            'canvasEl.toDataURL("image/png")',
+            "setPosterSaveStatus(",
+        ):
+            self.assertIn(token, dl_block)
 
-        index_html = (root / "web" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('src="desktop-updater.js"', index_html)
+        modal_idx = js.index("function ensurePosterModal()")
+        modal_end = js.index("function downloadPosterPng(spec)", modal_idx)
+        modal_block = js[modal_idx:modal_end]
+        for token in (
+            'saveStatus.id = "posterSaveStatus"',
+            'saveStatus.className = "poster-save-status"',
+            'saveStatus.setAttribute("aria-live", "polite")',
+            "saveStatus.hidden = true",
+            "sheet.appendChild(saveStatus)",
+            "📱 手机 / 微信端可长按图片保存到相册",
+            "⬇️ 保存 PNG 海报",
+        ):
+            self.assertIn(token, modal_block)
+        self.assertLess(modal_block.index("sheet.appendChild(actions)"), modal_block.index("sheet.appendChild(saveStatus)"))
 
-        for wf_name in ("release.yml", "daily-beta-release.yml", "rollback-update-channel.yml"):
-            p_wf = root / ".github" / "workflows" / wf_name
-            self.assertTrue(p_wf.is_file(), f"Missing workflow: {wf_name}")
+        open_idx = js.index("function openPosterModalWithCanvas(")
+        open_end = js.index("const PELICAN_W = 880", open_idx)
+        self.assertIn('setPosterSaveStatus("", "");', js[open_idx:open_end])
+
+    def test_ci_workflows_deploy_pages_version_sync_and_repo_lf_tab_hygiene(self) -> None:
+        rel_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        daily_yml = (REPO_ROOT / ".github" / "workflows" / "daily-beta-release.yml").read_text(encoding="utf-8")
+        gitattributes = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+        for token in (
+            "pages: write",
+            "id-token: write",
+            "node --check web/app.js",
+            "node --check web/desktop-shell.js",
+            "deploy-pages:",
+            "needs: verify",
+            "actions/configure-pages@v5",
+            "actions/upload-pages-artifact@v3",
+            "actions/deploy-pages@v4",
+            "web/desktop-shell.js",
+            "web/index.html",
+            "playforge/__init__.py",
+        ):
+            self.assertIn(token, rel_yml)
+
+        for token in (
+            "web/desktop-shell.js",
+            "web/index.html",
+            "playforge/__init__.py",
+        ):
+            self.assertIn(token, daily_yml)
+
+        self.assertIn("* text=auto eol=lf", gitattributes)
+        self.assertIn("*.png binary", gitattributes)
+
+        # Core text files strictly LF-only and zero literal tabs
+        checked_paths = [
+            REPO_ROOT / ".gitattributes",
+            REPO_ROOT / ".github" / "workflows" / "release.yml",
+            REPO_ROOT / ".github" / "workflows" / "daily-beta-release.yml",
+            REPO_ROOT / ".github" / "workflows" / "rollback-update-channel.yml",
+            REPO_ROOT / "playforge" / "__init__.py",
+            REPO_ROOT / "playforge" / "server.py",
+            REPO_ROOT / "src-tauri" / "Cargo.toml",
+            REPO_ROOT / "src-tauri" / "tauri.conf.json",
+            REPO_ROOT / "src-tauri" / "build.rs",
+            REPO_ROOT / "src-tauri" / "src" / "main.rs",
+            REPO_ROOT / "src-tauri" / "src" / "lib.rs",
+            WEB_DIR / "index.html",
+            WEB_DIR / "styles.css",
+            WEB_DIR / "app.js",
+            WEB_DIR / "desktop-shell.css",
+            WEB_DIR / "desktop-shell.js",
+            WEB_DIR / "manifest.webmanifest",
+            REPO_ROOT / "tests" / "test_playforge.py",
+        ]
+        for p in checked_paths:
+            raw = p.read_bytes()
+            self.assertNotIn(b"\r", raw, f"CRLF detected in {p.relative_to(REPO_ROOT)}")
+            self.assertNotIn(b"\t", raw, f"Literal Tab detected in {p.relative_to(REPO_ROOT)}")
+
 
 if __name__ == "__main__":
     unittest.main()

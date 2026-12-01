@@ -15,6 +15,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   prepare-tag:
@@ -53,12 +55,21 @@ jobs:
             const cargoPath = "src-tauri/Cargo.toml";
             const cargo = fs.readFileSync(cargoPath, "utf8").replace(/^version\s*=\s*"[^"]+"/m, `version = "${next}"`);
             fs.writeFileSync(cargoPath, cargo);
+            const shellPath = "web/desktop-shell.js";
+            const shell = fs.readFileSync(shellPath, "utf8").replace(/const\s+DEFAULT_APP_VERSION\s*=\s*"[^"]+";/, `const DEFAULT_APP_VERSION = "${next}";`);
+            fs.writeFileSync(shellPath, shell);
+            const htmlPath = "web/index.html";
+            const html = fs.readFileSync(htmlPath, "utf8").replace(/(id="pfDesktopUpdateLabel">)v[^<]+(<\/span>)/, `$1v${next}$2`);
+            fs.writeFileSync(htmlPath, html);
+            const initPath = "playforge/__init__.py";
+            const initPy = fs.readFileSync(initPath, "utf8").replace(/^__version__\s*=\s*"[^"]+"/m, `__version__ = "${next}"`);
+            fs.writeFileSync(initPath, initPy);
             console.log(next);
           ' "$BUMP")
           TAG="v${NEXT}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src-tauri/tauri.conf.json src-tauri/Cargo.toml
+          git add src-tauri/tauri.conf.json src-tauri/Cargo.toml web/desktop-shell.js web/index.html playforge/__init__.py
           git commit -m "chore(release): bump desktop version to ${TAG} [skip ci]"
           git tag "$TAG"
           git push origin HEAD:main

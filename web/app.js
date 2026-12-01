@@ -188,6 +188,17 @@
           duration: 0.055,
           gain: 0.05
         });
+      },
+      playCakeSlice() {
+        playNoiseBurst({ freq: 3200, endFreq: 1400, q: 1.5, duration: 0.085, gain: 0.095 });
+        playTone({ type: "triangle", freq: 880, endFreq: 1320, duration: 0.09, gain: 0.075, delay: 0.03 });
+        playTone({ type: "sine", freq: 1174.66, duration: 0.11, gain: 0.055, delay: 0.07 });
+      },
+      playHueHit(combo) {
+        const step = Math.max(0, Math.min(20, Math.floor(Number(combo) || 1) - 1));
+        const baseFreq = Math.min(1320, 440 * Math.pow(1.06, step));
+        playTone({ type: "triangle", freq: baseFreq, endFreq: baseFreq * 1.16, duration: 0.07, gain: 0.07, delay: 0 });
+        playTone({ type: "sine", freq: baseFreq * 1.5, duration: 0.085, gain: 0.045, delay: 0.035 });
       }
     };
   })();
@@ -204,10 +215,25 @@
   let posterModalEl = null;
   let posterPreviewImgEl = null;
   let posterDownloadBtnEl = null;
+  let posterSaveStatusEl = null;
   let posterPreviewUrl = null;
   let posterActiveCanvas = null;
   let posterActiveFilename = "playforge-result.png";
   let posterReturnFocusEl = null;
+
+  function setPosterSaveStatus(text, tone) {
+    const el = posterSaveStatusEl || document.getElementById("posterSaveStatus");
+    if (!el) return;
+    el.classList.remove("is-ok", "is-cancel", "is-err");
+    if (!text) {
+      el.textContent = "";
+      el.hidden = true;
+      return;
+    }
+    el.textContent = text;
+    if (tone) el.classList.add("is-" + tone);
+    el.hidden = false;
+  }
 
   function revokePosterPreviewUrl() {
     if (posterPreviewUrl) {
@@ -220,12 +246,13 @@
     }
   }
 
-  function triggerCanvasPngDownload(canvasEl, filename) {
-    if (!canvasEl) return;
+  async function triggerCanvasPngDownload(canvasEl, filename) {
+    if (!canvasEl) return { status: "error" };
+    const safeName = filename || "playforge-result.png";
     const triggerAnchor = (href, shouldRevoke) => {
       const a = document.createElement("a");
       a.href = href;
-      a.download = filename;
+      a.download = safeName;
       a.style.display = "none";
       document.body.appendChild(a);
       a.click();
@@ -241,23 +268,75 @@
       }
     };
 
-    if (typeof canvasEl.toBlob === "function" && window.URL && typeof URL.createObjectURL === "function") {
-      canvasEl.toBlob((blob) => {
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          triggerAnchor(url, true);
-        } else {
-          triggerAnchor(canvasEl.toDataURL("image/png"), false);
+    const canvasToPngBlob = () =>
+      new Promise((resolve) => {
+        if (typeof canvasEl.toBlob === "function") {
+          try {
+            canvasEl.toBlob((blob) => resolve(blob || null), "image/png");
+            return;
+          } catch (_) {}
         }
-      }, "image/png");
-    } else {
-      triggerAnchor(canvasEl.toDataURL("image/png"), false);
+        resolve(null);
+      });
+
+    if (typeof canvasEl.toBlob === "function" && typeof window !== "undefined" && typeof window.showSaveFilePicker === "function") {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: safeName,
+          types: [
+            {
+              description: "PNG 图片",
+              accept: { "image/png": [".png"] }
+            }
+          ]
+        });
+        const blob = await canvasToPngBlob();
+        if (!blob) {
+          throw new Error("PNG encode returned empty blob");
+        }
+        const writable = await handle.createWritable();
+        try {
+          await writable.write(blob);
+          await writable.close();
+        } catch (writeErr) {
+          if (writable && typeof writable.abort === "function") {
+            try {
+              await writable.abort();
+            } catch (_) {}
+          }
+          throw writeErr;
+        }
+        const savedName = (handle && handle.name) || safeName;
+        setPosterSaveStatus("已保存到本地：" + savedName, "ok");
+        return { status: "saved", method: "picker", name: savedName };
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          setPosterSaveStatus("已取消保存", "cancel");
+          return { status: "cancelled", method: "picker", name: safeName };
+        }
+        // Gracefully fall back to browser download for non-cancel picker errors
+      }
     }
+
+    if (typeof canvasEl.toBlob === "function" && window.URL && typeof URL.createObjectURL === "function") {
+      const blob = await canvasToPngBlob();
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        triggerAnchor(url, true);
+        setPosterSaveStatus("已触发浏览器下载：" + safeName, "ok");
+        return { status: "saved", method: "download", name: safeName };
+      }
+    }
+
+    triggerAnchor(canvasEl.toDataURL("image/png"), false);
+    setPosterSaveStatus("已触发浏览器下载：" + safeName, "ok");
+    return { status: "saved", method: "dataurl", name: safeName };
   }
 
   function closePosterModal() {
     if (!posterModalEl || posterModalEl.hidden) return;
     posterModalEl.hidden = true;
+    setPosterSaveStatus("", "");
     if (posterPreviewImgEl) {
       posterPreviewImgEl.removeAttribute("src");
     }
@@ -340,10 +419,17 @@
     actions.appendChild(dlBtn);
     actions.appendChild(closeBtn);
 
+    const saveStatus = document.createElement("p");
+    saveStatus.id = "posterSaveStatus";
+    saveStatus.className = "poster-save-status";
+    saveStatus.setAttribute("aria-live", "polite");
+    saveStatus.hidden = true;
+
     sheet.appendChild(header);
     sheet.appendChild(previewWrap);
     sheet.appendChild(hint);
     sheet.appendChild(actions);
+    sheet.appendChild(saveStatus);
     modal.appendChild(sheet);
 
     modal.addEventListener("click", (e) => {
@@ -361,6 +447,7 @@
     posterModalEl = modal;
     posterPreviewImgEl = img;
     posterDownloadBtnEl = dlBtn;
+    posterSaveStatusEl = saveStatus;
     return modal;
   }
 
@@ -453,6 +540,7 @@
 
   function openPosterModalWithCanvas(c, filename, modalTitle) {
     const modal = ensurePosterModal();
+    setPosterSaveStatus("", "");
     if (document.activeElement && document.activeElement !== document.body && !modal.contains(document.activeElement)) {
       posterReturnFocusEl = document.activeElement;
     } else {
@@ -2826,6 +2914,8 @@
     pointerId: null,
     pointerSource: null,
     inertiaTimer: 0,
+    settling: false,
+    cooldownUntil: 0,
     overflowed: false,
     spillProgress: 0,
     spillDrops: [],
@@ -2980,6 +3070,8 @@
     K.pointerId = null;
     K.pointerSource = null;
     K.inertiaTimer = 0;
+    K.settling = false;
+    K.cooldownUntil = 0;
     K.overflowed = false;
     K.spillProgress = 0;
     K.spillDrops = [];
@@ -2995,6 +3087,8 @@
     stopCoffeeLoop();
     K.rounds = [];
     K.lastSpec = null;
+    K.settling = false;
+    K.cooldownUntil = 0;
     const resEl = document.getElementById("coffeeResult");
     const posterBtn = document.getElementById("btnPosterCoffee");
     if (resEl) resEl.hidden = true;
@@ -3003,12 +3097,22 @@
   }
 
   function cancelCoffeePourAndLoop() {
+    if (K.pointerSource && K.pointerId != null) {
+      try {
+        if (typeof K.pointerSource.releasePointerCapture === "function") {
+          if (typeof K.pointerSource.hasPointerCapture !== "function" || K.pointerSource.hasPointerCapture(K.pointerId)) {
+            K.pointerSource.releasePointerCapture(K.pointerId);
+          }
+        }
+      } catch (_) {}
+    }
     K.holding = false;
     K.pointerHolding = false;
     K.keyHolding = false;
     K.pointerId = null;
     K.pointerSource = null;
     K.inertiaTimer = 0;
+    K.settling = false;
     stopCoffeeLoop();
     if (K.state === "pouring" && !K.overflowed) {
       K.state = "ready";
@@ -3018,12 +3122,20 @@
       K.waveAmp = 0;
       K.foamHeight = 0;
       K.lastRoundBanner = "";
+    } else if (K.overflowed && K.spillProgress < 1) {
+      K.spillProgress = 1;
+      K.spillDrops = [];
+      K.kettleTilt = 0;
+      K.flowRate = 0;
+      K.waveAmp = 0;
     }
     renderCoffeeUI();
     drawCoffeeScene();
   }
 
   function settleCoffeeRound(isOverflow) {
+    K.settling = false;
+    const now = performance.now();
     const finalLevel = Math.round(K.level * 10) / 10;
     const diff = Math.round((finalLevel - K.target) * 10) / 10;
     const absErr = Math.round(Math.abs(diff) * 10) / 10;
@@ -3054,9 +3166,11 @@
 
     if (K.rounds.length < COFFEE_TOTAL_ROUNDS) {
       K.state = "roundResult";
+      K.cooldownUntil = now + 450;
       if (!isOverflow) SoundFX.playMilestone();
     } else {
       K.state = "finished";
+      K.cooldownUntil = now + 650;
       const avgAcc = Math.round((K.rounds.reduce((s, r) => s + r.accuracy, 0) / COFFEE_TOTAL_ROUNDS) * 10) / 10;
       let isNewBest = false;
       if (avgAcc > K.best) {
@@ -3100,6 +3214,8 @@
   }
 
   function beginCoffeePourInput(source) {
+    if (performance.now() < K.cooldownUntil) return;
+    if (K.settling) return;
     if (K.state === "roundResult") {
       SoundFX.playChoice();
       prepareCoffeeRound(K.roundIdx + 1);
@@ -3110,10 +3226,11 @@
       resetCoffeeGame();
       return;
     }
+    if (K.overflowed) return;
     if (source === "key") K.keyHolding = true;
     else K.pointerHolding = true;
 
-    if (!K.holding && (K.state === "ready" || (K.state === "pouring" && !K.overflowed))) {
+    if (!K.holding && (K.state === "ready" || (K.state === "pouring" && !K.overflowed && !K.settling))) {
       K.state = "pouring";
       K.holding = true;
       K.inertiaTimer = 0;
@@ -3140,6 +3257,7 @@
     if (!stillHolding && K.holding) {
       K.holding = false;
       if (K.state === "pouring" && !K.overflowed) {
+        K.settling = true;
         K.inertiaTimer = COFFEE_INERTIA_SEC;
         ensureCoffeeLoop();
       }
@@ -3295,19 +3413,19 @@
 
     // 4. Target dashed graduation mark
     const targetY = cupBottom - (K.target / 100) * cupH;
+    const tagX = cupLeft - 176;
+    const tagY = targetY - 15;
     kCtx.save();
     kCtx.strokeStyle = "#D9483B";
     kCtx.lineWidth = 2.6;
     kCtx.setLineDash([7, 5]);
     kCtx.beginPath();
-    kCtx.moveTo(cupLeft - 14, targetY);
+    kCtx.moveTo(tagX + 122, targetY);
     kCtx.lineTo(cupRight + 14, targetY);
     kCtx.stroke();
     kCtx.setLineDash([]);
 
-    // Target pill label on left
-    const tagX = cupLeft - 146;
-    const tagY = targetY - 15;
+    // Target pill label on left (clear of glass handle)
     kCtx.fillStyle = "#FDECEB";
     kCtx.strokeStyle = "#D9483B";
     kCtx.lineWidth = 2;
@@ -3497,7 +3615,7 @@
     kCtx.restore();
 
     // 7. Overflow droplets arcing onto tabletop
-    if (K.overflowed && K.spillDrops.length > 0) {
+    if (K.overflowed && K.spillProgress < 1 && K.spillDrops.length > 0) {
       const p = K.spillProgress;
       kCtx.save();
       kCtx.fillStyle = "#7D3C17";
@@ -3540,7 +3658,7 @@
       kCtx.stroke();
       kCtx.fillStyle = K.overflowed ? "#D9483B" : "#167F5C";
       kCtx.font = "bold 14.5px -apple-system, PingFang SC, sans-serif";
-      kCtx.fillText(K.lastRoundBanner, bx + 14, by + 23);
+      kCtx.fillText(K.lastRoundBanner, bx + 14, by + 23, bw - 28);
       kCtx.restore();
     }
   }
@@ -3581,10 +3699,22 @@
     K.steamPhase += dt * 2.4;
 
     if (K.state === "pouring" && !K.overflowed && K.level > 100) {
+      if (K.pointerSource && K.pointerId != null) {
+        try {
+          if (typeof K.pointerSource.releasePointerCapture === "function") {
+            if (typeof K.pointerSource.hasPointerCapture !== "function" || K.pointerSource.hasPointerCapture(K.pointerId)) {
+              K.pointerSource.releasePointerCapture(K.pointerId);
+            }
+          }
+        } catch (_) {}
+      }
       K.overflowed = true;
       K.holding = false;
       K.pointerHolding = false;
       K.keyHolding = false;
+      K.pointerId = null;
+      K.pointerSource = null;
+      K.settling = false;
       K.inertiaTimer = 0;
       K.spillProgress = 0.01;
       K.spillDrops = [];
@@ -3606,6 +3736,9 @@
 
     if (K.overflowed && K.spillProgress < 1) {
       K.spillProgress = Math.min(1, K.spillProgress + dt * 1.8);
+      if (K.spillProgress >= 1) {
+        K.spillDrops = [];
+      }
     }
 
     drawCoffeeScene();
@@ -3631,6 +3764,7 @@
   const BLIND10_HIDE_MS = 3000;
   const BLIND10_TIMEOUT_MS = 20000;
   const BLIND10_COOLDOWN_MS = 550;
+  const BLIND10_MIN_STOP_MS = 250;
   const BLIND10_MAX_HISTORY = 5;
 
   const B = {
@@ -3729,8 +3863,9 @@
     const histEl = document.getElementById("blind10History");
     if (!histEl) return;
     histEl.innerHTML = "";
-    const bestInHistory = B.history.length > 0
-      ? Math.min.apply(null, B.history.map((item) => item.absErrMs))
+    const validHistory = B.history.filter((item) => !item.timedOut);
+    const bestInHistory = validHistory.length > 0
+      ? Math.min.apply(null, validHistory.map((item) => item.absErrMs))
       : null;
 
     for (let i = 0; i < BLIND10_MAX_HISTORY; i++) {
@@ -3761,6 +3896,16 @@
       pill.appendChild(idxSpan);
       pill.appendChild(valSpan);
       histEl.appendChild(pill);
+    }
+  }
+
+  function updateBlind10LiveClock(elapsedMs) {
+    const clockEl = document.getElementById("blind10Clock");
+    const meterFillEl = document.getElementById("blind10MeterFill");
+    if (clockEl) clockEl.textContent = formatBlind10Sec(elapsedMs) + " s";
+    if (meterFillEl) {
+      const pct = Math.max(0, Math.min(100, (elapsedMs / BLIND10_HIDE_MS) * 100));
+      meterFillEl.style.width = pct.toFixed(1) + "%";
     }
   }
 
@@ -3843,7 +3988,7 @@
     B.lastSignedErrMs = signedErrMs;
     B.lastTimedOut = Boolean(timedOut);
 
-    const isNewBest = B.bestErrMs === null || absErrMs < B.bestErrMs;
+    const isNewBest = !timedOut && (B.bestErrMs === null || absErrMs < B.bestErrMs);
     if (isNewBest) {
       B.bestErrMs = absErrMs;
       safeStorageSet("pf_blind10_best", String(absErrMs));
@@ -3869,12 +4014,13 @@
 
     const signedStr = formatBlind10SignedErr(signedErrMs);
     const stopSecStr = formatBlind10Sec(elapsedMs) + " s";
+    const bestStr = B.bestErrMs !== null ? "±" + B.bestErrMs + " ms" : "-- ms";
     B.lastSpec = {
       gameTitle: "⏱ 10.00 秒盲按停表（Blind 10.00s）",
       tier: rk.tier,
       bigMetric: stopSecStr,
       rankTitle: rk.title,
-      subMetric: "误差 " + signedStr + "（±" + absErrMs + " ms）· 个人最佳 ±" + B.bestErrMs + " ms",
+      subMetric: "误差 " + signedStr + "（±" + absErrMs + " ms）· 个人最佳 " + bestStr,
       quote: rk.quote,
       filename: "blind10-" + absErrMs + "ms"
     };
@@ -3911,7 +4057,7 @@
         B.lastTickSec = sec;
         SoundFX.playBlindTick(sec);
       }
-      renderBlind10UI(elapsedMs);
+      updateBlind10LiveClock(elapsedMs);
     } else if (!B.blinded) {
       if (B.lastTickSec < 3) {
         B.lastTickSec = 3;
@@ -3933,6 +4079,11 @@
     B.lastTickSec = 0;
     B.blinded = false;
     B.lastTimedOut = false;
+    B.lastSpec = null;
+    const resEl = document.getElementById("blind10Result");
+    const posterBtn = document.getElementById("btnPosterBlind10");
+    if (resEl) resEl.hidden = true;
+    if (posterBtn) posterBtn.hidden = true;
     SoundFX.playChoice();
     renderBlind10UI(0);
     B.rafId = requestAnimationFrame(stepBlind10);
@@ -3967,7 +4118,1221 @@
     }
     if (B.state === "running") {
       const elapsedMs = Math.max(0, performance.now() - B.startAt);
+      if (elapsedMs < BLIND10_MIN_STOP_MS) {
+        return;
+      }
       finishBlind10(elapsedMs, elapsedMs >= BLIND10_TIMEOUT_MS);
+    }
+  }
+
+  // --- GAME 8: Perfect Cake Slicer — One-Cut Equal Dessert Challenge ---
+  const CAKE_TOTAL_ROUNDS = 3;
+  const CAKE_W = 880;
+  const CAKE_H = 440;
+  const CAKE_MIN_SLICE_LEN = 40;
+  const CAKE_MIN_AREA_PCT = 0.5;
+  const CAKE_ANIM_SLIDE_MS = 420;
+  const CAKE_ANIM_TOTAL_MS = 1180;
+
+  const CAKE_SHAPES = [
+    {
+      id: "strawberry-crepe",
+      name: "草莓千层角",
+      subtitle: "法式手绘奶油千层",
+      fill: "#FFF4E3",
+      innerFill: "#FFE8CF",
+      crust: "#D98A4E",
+      cutEdge: "#F8D2A4",
+      poly: [
+        { x: 285, y: 255 },
+        { x: 348, y: 128 },
+        { x: 492, y: 92 },
+        { x: 608, y: 152 },
+        { x: 618, y: 266 },
+        { x: 510, y: 344 },
+        { x: 355, y: 336 }
+      ],
+      decorate(ctx) {
+        // Soft crepe ribbon swirls
+        ctx.strokeStyle = "rgba(217, 138, 78, 0.22)";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(455, 222, 130, 86, -0.15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(455, 222, 86, 56, -0.15, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Whipped cream rosettes
+        const rosettes = [
+          { x: 375, y: 182, r: 20 },
+          { x: 528, y: 175, r: 22 },
+          { x: 472, y: 288, r: 21 },
+          { x: 365, y: 276, r: 17 }
+        ];
+        rosettes.forEach((p) => {
+          ctx.fillStyle = "#FFFDF9";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#EAD8C0";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+
+        // Ruby strawberry slices
+        const berries = [
+          { x: 446, y: 196, r: 22, rot: -0.3 },
+          { x: 544, y: 248, r: 19, rot: 0.45 },
+          { x: 392, y: 242, r: 17, rot: 0.2 }
+        ];
+        berries.forEach((b) => {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.rotate(b.rot);
+          ctx.fillStyle = "#D9483B";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, b.r, b.r * 0.78, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#FAD2CE";
+          ctx.beginPath();
+          ctx.ellipse(-2, 0, b.r * 0.42, b.r * 0.3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#FFF6CC";
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3;
+            ctx.beginPath();
+            ctx.arc(Math.cos(ang) * b.r * 0.62, Math.sin(ang) * b.r * 0.48, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+
+        // Mint leaf & pistachio crumbs
+        ctx.fillStyle = "#167F5C";
+        ctx.beginPath();
+        ctx.ellipse(478, 174, 15, 7, -0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#8BB86D";
+        [[415, 145], [512, 212], [435, 312], [568, 202], [335, 224]].forEach(([x, y]) => {
+          ctx.beginPath();
+          ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    },
+    {
+      id: "matcha-basque",
+      name: "抹茶巴斯克圆块",
+      subtitle: "焦香宇治抹茶芝士",
+      fill: "#DCE7C8",
+      innerFill: "#C7DAA8",
+      crust: "#7B4A23",
+      cutEdge: "#B9CE93",
+      poly: [
+        { x: 274, y: 212 },
+        { x: 306, y: 134 },
+        { x: 390, y: 96 },
+        { x: 494, y: 104 },
+        { x: 576, y: 152 },
+        { x: 614, y: 224 },
+        { x: 586, y: 298 },
+        { x: 498, y: 344 },
+        { x: 382, y: 340 },
+        { x: 296, y: 288 }
+      ],
+      decorate(ctx) {
+        // Caramelized Basque toasted ring
+        ctx.strokeStyle = "rgba(123, 74, 35, 0.25)";
+        ctx.lineWidth = 18;
+        ctx.beginPath();
+        ctx.ellipse(446, 220, 146, 102, 0.08, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Velvety matcha powder center
+        ctx.fillStyle = "rgba(92, 138, 66, 0.26)";
+        ctx.beginPath();
+        ctx.ellipse(442, 222, 104, 72, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Center whipped cream cloud
+        ctx.fillStyle = "#FFFDF8";
+        ctx.beginPath();
+        ctx.arc(432, 214, 34, 0, Math.PI * 2);
+        ctx.arc(462, 222, 26, 0, Math.PI * 2);
+        ctx.arc(412, 228, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#E4DBC8";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Sweet adzuki beans & almond slices
+        const beans = [
+          [428, 206], [452, 216], [438, 232], [358, 174], [526, 262], [372, 286]
+        ];
+        ctx.fillStyle = "#6F2B2E";
+        beans.forEach(([x, y]) => {
+          ctx.beginPath();
+          ctx.ellipse(x, y, 7, 5, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.fillStyle = "#F4E5C2";
+        [[345, 228], [534, 186], [486, 294], [404, 148]].forEach(([x, y]) => {
+          ctx.beginPath();
+          ctx.ellipse(x, y, 11, 5.5, -0.45, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    },
+    {
+      id: "butter-star-tart",
+      name: "黄油焦糖星星挞",
+      subtitle: "酥脆手绘星芒糖霜挞",
+      fill: "#FCE6B4",
+      innerFill: "#F6D58B",
+      crust: "#B86E28",
+      cutEdge: "#EBC26E",
+      poly: [
+        { x: 268, y: 248 },
+        { x: 322, y: 146 },
+        { x: 436, y: 90 },
+        { x: 564, y: 118 },
+        { x: 624, y: 206 },
+        { x: 574, y: 314 },
+        { x: 446, y: 352 },
+        { x: 318, y: 326 }
+      ],
+      decorate(ctx) {
+        // Caramel lattice lines
+        ctx.strokeStyle = "rgba(184, 110, 40, 0.24)";
+        ctx.lineWidth = 4;
+        for (let i = -3; i <= 3; i++) {
+          ctx.beginPath();
+          ctx.moveTo(270 + i * 52, 95);
+          ctx.lineTo(440 + i * 52, 355);
+          ctx.stroke();
+        }
+
+        // Hand-piped vanilla icing star in center
+        ctx.save();
+        ctx.translate(450, 224);
+        ctx.rotate(-0.18);
+        ctx.fillStyle = "#FFFDF6";
+        ctx.strokeStyle = "#E6B45C";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 74 : 34;
+          const ang = (i * Math.PI) / 5 - Math.PI / 2;
+          const px = Math.cos(ang) * r;
+          const py = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Candied orange slices & sugar pearls
+        const oranges = [
+          { x: 354, y: 212, r: 18 },
+          { x: 544, y: 206, r: 20 },
+          { x: 468, y: 306, r: 17 }
+        ];
+        oranges.forEach((o) => {
+          ctx.fillStyle = "#E8842C";
+          ctx.beginPath();
+          ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#FFE6A8";
+          ctx.beginPath();
+          ctx.arc(o.x, o.y, o.r * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.fillStyle = "#D9483B";
+        [[450, 224], [392, 162], [516, 266], [386, 294]].forEach(([x, y]) => {
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+  ];
+
+  const cakeCanvas = document.getElementById("cakeCanvas");
+  const cakeCtx = cakeCanvas ? cakeCanvas.getContext("2d") : null;
+
+  function loadCakeBest() {
+    const raw = Number(safeStorageGet("pf_cake_best", "0"));
+    if (!Number.isFinite(raw)) return 0;
+    return Math.max(0, Math.min(100, Math.round(raw * 10) / 10));
+  }
+
+  const CAKE = {
+    phase: "ready", // ready | animating | finished
+    roundIdx: 0,
+    rounds: [],
+    slicing: false,
+    pointerId: null,
+    sliceStart: null,
+    sliceEnd: null,
+    splitData: null, // { posPoly, negPoly, posPct, negPct, nx, ny, lineA, lineB, cutA, cutB, chordA, chordB, cakeIdx }
+    animStartTs: 0,
+    animProgress: 0,
+    rafId: 0,
+    cooldownUntil: 0,
+    best: loadCakeBest(),
+    lastSpec: null
+  };
+
+  function syncCakeCanvasDpr() {
+    if (!cakeCanvas || !cakeCtx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(CAKE_W * dpr);
+    const targetH = Math.round(CAKE_H * dpr);
+    if (cakeCanvas.width !== targetW || cakeCanvas.height !== targetH) {
+      cakeCanvas.width = targetW;
+      cakeCanvas.height = targetH;
+    }
+    cakeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function getCakeRank(avgAcc) {
+    if (avgAcc >= 97.5) {
+      return {
+        tier: "S",
+        title: "米其林端水刀神",
+        quote: "一刀下去误差肉眼不可见，连强迫症处女座都想请你主持生日切蛋糕！"
+      };
+    }
+    if (avgAcc >= 92.0) {
+      return {
+        tier: "A",
+        title: "强迫症烘焙师",
+        quote: "手感极稳、落刀果断，甜品店后厨缺的就是你这双黄金游标卡尺眼。"
+      };
+    }
+    if (avgAcc >= 82.0) {
+      return {
+        tier: "B",
+        title: "氛围组切糕侠",
+        quote: "虽然偶尔偏了一点点，但反正大块归寿星、小块归自己，气氛很到位。"
+      };
+    }
+    return {
+      tier: "C",
+      title: "塑料姐妹花制造机",
+      quote: "你这刀法全凭缘分，切完蛋糕友谊的小船当场侧翻，建议先道歉再发图。"
+    };
+  }
+
+  function polygonArea(poly) {
+    if (!poly || poly.length < 3) return 0;
+    let sum = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      sum += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(sum) * 0.5;
+  }
+
+  function polygonCentroid(poly) {
+    if (!poly || poly.length === 0) return { x: CAKE_W / 2, y: CAKE_H / 2 };
+    let signedArea = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const cross = a.x * b.y - b.x * a.y;
+      signedArea += cross;
+      cx += (a.x + b.x) * cross;
+      cy += (a.y + b.y) * cross;
+    }
+    if (Math.abs(signedArea) < 1e-6) {
+      let sx = 0, sy = 0;
+      for (const p of poly) { sx += p.x; sy += p.y; }
+      return { x: sx / poly.length, y: sy / poly.length };
+    }
+    const factor = 1 / (3 * signedArea);
+    return { x: cx * factor, y: cy * factor };
+  }
+
+  function clipPolygonHalfPlane(poly, lineA, lineB, keepPositive) {
+    if (!poly || poly.length < 3) return [];
+    const dx = lineB.x - lineA.x;
+    const dy = lineB.y - lineA.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return [];
+    const nx = -dy / len;
+    const ny = dx / len;
+    const signedDist = (p) => (p.x - lineA.x) * nx + (p.y - lineA.y) * ny;
+    const isInside = (d) => (keepPositive ? d >= -1e-7 : d <= 1e-7);
+
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const S = poly[i];
+      const E = poly[(i + 1) % poly.length];
+      const dS = signedDist(S);
+      const dE = signedDist(E);
+      const inS = isInside(dS);
+      const inE = isInside(dE);
+
+      if (inS && inE) {
+        out.push(E);
+      } else if (inS && !inE) {
+        const denom = dS - dE;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dS / denom;
+          out.push({ x: S.x + (E.x - S.x) * t, y: S.y + (E.y - S.y) * t });
+        }
+      } else if (!inS && inE) {
+        const denom = dS - dE;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dS / denom;
+          out.push({ x: S.x + (E.x - S.x) * t, y: S.y + (E.y - S.y) * t });
+        }
+        out.push(E);
+      }
+    }
+    return out;
+  }
+
+  function sliceSegmentOverlapsPoly(poly, lineA, lineB) {
+    const dx = lineB.x - lineA.x;
+    const dy = lineB.y - lineA.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return false;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const intersections = [];
+    for (let i = 0; i < poly.length; i++) {
+      const S = poly[i];
+      const E = poly[(i + 1) % poly.length];
+      const dS = (S.x - lineA.x) * nx + (S.y - lineA.y) * ny;
+      const dE = (E.x - lineA.x) * nx + (E.y - lineA.y) * ny;
+      if ((dS <= 0 && dE >= 0) || (dS >= 0 && dE <= 0)) {
+        const denom = dS - dE;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dS / denom;
+          const ix = S.x + (E.x - S.x) * t;
+          const iy = S.y + (E.y - S.y) * t;
+          intersections.push((ix - lineA.x) * ux + (iy - lineA.y) * uy);
+        }
+      }
+    }
+    if (intersections.length < 2) return false;
+    const chordMin = Math.min(...intersections);
+    const chordMax = Math.max(...intersections);
+    return chordMax >= 0 && chordMin <= len;
+  }
+
+  function traceCakePoly(ctx, poly) {
+    if (!poly || poly.length < 3) return;
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) {
+      ctx.lineTo(poly[i].x, poly[i].y);
+    }
+    ctx.closePath();
+  }
+
+  function drawCakeHalf(ctx, shape, poly, offsetX, offsetY, cutChord) {
+    if (!poly || poly.length < 3) return;
+    ctx.save();
+    ctx.translate(offsetX, offsetY);
+
+    // Warm paper drop shadow
+    ctx.save();
+    ctx.translate(4, 9);
+    traceCakePoly(ctx, poly);
+    ctx.fillStyle = "rgba(92, 68, 42, 0.14)";
+    ctx.fill();
+    ctx.restore();
+
+    // Base pastry body
+    traceCakePoly(ctx, poly);
+    ctx.fillStyle = shape.fill;
+    ctx.fill();
+
+    // Clipped inner decorations (split cleanly along the knife cut)
+    ctx.save();
+    traceCakePoly(ctx, poly);
+    ctx.clip();
+    shape.decorate(ctx);
+    ctx.restore();
+
+    // Hand-drawn crust outline
+    traceCakePoly(ctx, poly);
+    ctx.strokeStyle = shape.crust;
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // Soft interior crumb edge along fresh knife cut
+    if (cutChord && cutChord.a && cutChord.b && shape.cutEdge) {
+      ctx.save();
+      ctx.strokeStyle = shape.cutEdge;
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cutChord.a.x, cutChord.a.y);
+      ctx.lineTo(cutChord.b.x, cutChord.b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawCakePctBadge(ctx, cx, cy, pctText, isGood) {
+    ctx.save();
+    ctx.font = "bold 20px ui-monospace, Menlo, sans-serif";
+    const tw = ctx.measureText(pctText).width;
+    const bw = Math.max(82, tw + 24);
+    const bh = 36;
+    const bx = Math.max(16, Math.min(CAKE_W - bw - 16, cx - bw / 2));
+    const by = Math.max(16, Math.min(CAKE_H - bh - 16, cy - bh / 2));
+
+    ctx.fillStyle = isGood ? "#167F5C" : "#1C2029";
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(bx, by, bw, bh, 12);
+    } else {
+      ctx.rect(bx, by, bw, bh);
+    }
+    ctx.fill();
+    ctx.strokeStyle = "#FFFDF8";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = "#FFFDF8";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(pctText, bx + bw / 2, by + bh / 2 + 1);
+    ctx.restore();
+  }
+
+  function drawCakeScene() {
+    if (!cakeCanvas || !cakeCtx) return;
+    syncCakeCanvasDpr();
+    const ctx = cakeCtx;
+    ctx.clearRect(0, 0, CAKE_W, CAKE_H);
+
+    // Warm editorial bakery paper backdrop
+    ctx.fillStyle = "#FAF7F0";
+    ctx.fillRect(0, 0, CAKE_W, CAKE_H);
+
+    // Subtle wooden pastry board / plate circle
+    ctx.save();
+    ctx.fillStyle = "#F2E9DA";
+    ctx.strokeStyle = "#DFD1BA";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(CAKE_W / 2, CAKE_H / 2 + 8, 280, 178, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = "#E5D8C3";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(CAKE_W / 2, CAKE_H / 2 + 8, 260, 160, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const activeIdx = CAKE.splitData ? CAKE.splitData.cakeIdx : Math.min(CAKE.roundIdx, CAKE_SHAPES.length - 1);
+    const shape = CAKE_SHAPES[activeIdx] || CAKE_SHAPES[0];
+
+    // Top-left bakery label
+    ctx.fillStyle = "#6B7280";
+    ctx.font = "bold 14px -apple-system, PingFang SC, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("🍰 " + shape.name + " · " + shape.subtitle, 24, 34);
+
+    if (CAKE.splitData) {
+      const sd = CAKE.splitData;
+      const t = Math.max(0, Math.min(1, CAKE.animProgress));
+      const eased = 1 - Math.pow(1 - t, 3);
+      const sep = eased * 24;
+      const offPosX = sd.nx * sep;
+      const offPosY = sd.ny * sep;
+      const offNegX = -sd.nx * sep;
+      const offNegY = -sd.ny * sep;
+
+      const cutChord = sd.chordA && sd.chordB ? { a: sd.chordA, b: sd.chordB } : null;
+      drawCakeHalf(ctx, shape, sd.posPoly, offPosX, offPosY, cutChord);
+      drawCakeHalf(ctx, shape, sd.negPoly, offNegX, offNegY, cutChord);
+
+      // Subtle knife flash along full through-cake cut line
+      const flashA = sd.cutA || sd.lineA;
+      const flashB = sd.cutB || sd.lineB;
+      ctx.save();
+      ctx.strokeStyle = "rgba(217, 72, 59, " + (0.65 - eased * 0.45).toFixed(2) + ")";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(flashA.x, flashA.y);
+      ctx.lineTo(flashB.x, flashB.y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Area percentage labels on both separated halves
+      const cPos = polygonCentroid(sd.posPoly);
+      const cNeg = polygonCentroid(sd.negPoly);
+      const isSharp = Math.abs(sd.posPct - 50) <= 2.5;
+      drawCakePctBadge(ctx, cPos.x + offPosX, cPos.y + offPosY, sd.posPct.toFixed(1) + "%", isSharp);
+      drawCakePctBadge(ctx, cNeg.x + offNegX, cNeg.y + offNegY, sd.negPct.toFixed(1) + "%", isSharp);
+
+      if (CAKE.phase === "finished") {
+        ctx.fillStyle = "rgba(28, 32, 41, 0.56)";
+        ctx.font = "bold 14px -apple-system, PingFang SC, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("点击画布或下方按钮再来一局", CAKE_W / 2, CAKE_H - 22);
+        ctx.textAlign = "left";
+      }
+    } else {
+      drawCakeHalf(ctx, shape, shape.poly, 0, 0);
+
+      // Idle guide hint
+      if (!CAKE.slicing && CAKE.phase === "ready") {
+        ctx.fillStyle = "rgba(28, 32, 41, 0.56)";
+        ctx.font = "bold 14px -apple-system, PingFang SC, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("✂️ 按住拖动一笔直线切穿蛋糕，追求 50.0% / 50.0% 完美平分", CAKE_W / 2, CAKE_H - 22);
+        ctx.textAlign = "left";
+      }
+    }
+
+    // Active dashed knife trajectory while dragging
+    if (CAKE.slicing && CAKE.sliceStart && CAKE.sliceEnd) {
+      const len = Math.hypot(CAKE.sliceEnd.x - CAKE.sliceStart.x, CAKE.sliceEnd.y - CAKE.sliceStart.y);
+      ctx.save();
+      ctx.strokeStyle = len >= CAKE_MIN_SLICE_LEN ? "#D9483B" : "#9CA3AF";
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([10, 8]);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(CAKE.sliceStart.x, CAKE.sliceStart.y);
+      ctx.lineTo(CAKE.sliceEnd.x, CAKE.sliceEnd.y);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.fillStyle = len >= CAKE_MIN_SLICE_LEN ? "#D9483B" : "#9CA3AF";
+      [CAKE.sliceStart, CAKE.sliceEnd].forEach((p) => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+  }
+
+  function renderCakeUI() {
+    const hud = document.getElementById("cakeHud");
+    const roundsEl = document.getElementById("cakeRounds");
+    const curShape = CAKE_SHAPES[Math.min(CAKE.roundIdx, CAKE_SHAPES.length - 1)] || CAKE_SHAPES[0];
+
+    if (hud) {
+      if (CAKE.phase === "finished") {
+        const avg = CAKE.rounds.length
+          ? Math.round((CAKE.rounds.reduce((s, r) => s + r.accuracy, 0) / CAKE.rounds.length) * 10) / 10
+          : 0;
+        hud.textContent = "3 轮均分：" + avg.toFixed(1) + "% · 最高：" + CAKE.best.toFixed(1) + "%";
+      } else {
+        const displayRound = Math.min(CAKE.roundIdx + 1, CAKE_TOTAL_ROUNDS);
+        hud.textContent =
+          "第 " + displayRound + " / " + CAKE_TOTAL_ROUNDS + " 轮 · " + curShape.name + " · 最高：" + CAKE.best.toFixed(1) + "%";
+      }
+    }
+
+    if (roundsEl) {
+      roundsEl.innerHTML = "";
+      for (let i = 0; i < CAKE_TOTAL_ROUNDS; i++) {
+        const pill = document.createElement("div");
+        const rec = CAKE.rounds[i];
+        let cls = "cake-round-pill";
+        let valText = "待切";
+        if (rec) {
+          cls += rec.accuracy >= 96 ? " is-perfect" : " is-done";
+          valText = rec.leftPct.toFixed(1) + "%/" + rec.rightPct.toFixed(1) + "%";
+        } else if (i === CAKE.roundIdx && CAKE.phase !== "finished") {
+          cls += " is-current";
+          valText = "进行中";
+        }
+        pill.className = cls;
+        const sh = CAKE_SHAPES[i];
+        pill.innerHTML =
+          '<span class="cake-round-idx">R' + (i + 1) + " · " + sh.name + '</span>' +
+          '<span class="cake-round-val">' + valText + "</span>";
+        roundsEl.appendChild(pill);
+      }
+    }
+  }
+
+  function finishCakeChallenge(silent) {
+    CAKE.phase = "finished";
+    CAKE.cooldownUntil = performance.now() + 550;
+    const sum = CAKE.rounds.reduce((acc, r) => acc + r.accuracy, 0);
+    const avgAcc = Math.round((sum / CAKE_TOTAL_ROUNDS) * 10) / 10;
+    if (avgAcc > CAKE.best) {
+      CAKE.best = avgAcc;
+      safeStorageSet("pf_cake_best", CAKE.best.toFixed(1));
+    }
+
+    const rk = getCakeRank(avgAcc);
+    const roundSummary = CAKE.rounds
+      .map((r, i) => "R" + (i + 1) + " " + r.leftPct.toFixed(1) + "/" + r.rightPct.toFixed(1))
+      .join(" · ");
+
+    CAKE.lastSpec = {
+      gameTitle: "🍰 一刀平分蛋糕（Perfect Cake Slicer）",
+      tier: rk.tier,
+      bigMetric: avgAcc.toFixed(1) + "%",
+      rankTitle: rk.title,
+      subMetric: "3 轮平均精准度 · 个人最高：" + CAKE.best.toFixed(1) + "%",
+      quote: rk.quote,
+      filename: "cake-slicer-" + avgAcc.toFixed(1)
+    };
+
+    if (!silent) SoundFX.playReveal();
+    renderCakeUI();
+
+    const resEl = document.getElementById("cakeResult");
+    const posterBtn = document.getElementById("btnPosterCake");
+    if (resEl) {
+      resEl.hidden = false;
+      resEl.innerHTML =
+        '<span class="rank-tag">' + rk.tier + ' 级</span>' +
+        ' <strong style="font-size:17px;margin-left:6px">' + rk.title + '（平均精准度 ' + avgAcc.toFixed(1) + '%）</strong>' +
+        '<p style="margin:6px 0 0;font-size:13px;color:var(--muted)">' + roundSummary + '</p>' +
+        '<p style="margin:6px 0 0;color:var(--ink-soft)">' + rk.quote + '</p>';
+    }
+    if (posterBtn) posterBtn.hidden = false;
+  }
+
+  function stopCakeAnimLoop() {
+    if (CAKE.rafId) {
+      cancelAnimationFrame(CAKE.rafId);
+      CAKE.rafId = 0;
+    }
+  }
+
+  function settleCakeRoundAfterAnim(silent) {
+    stopCakeAnimLoop();
+    if (CAKE.phase !== "animating") return;
+    CAKE.animProgress = 1;
+    if (CAKE.rounds.length >= CAKE_TOTAL_ROUNDS) {
+      finishCakeChallenge(Boolean(silent));
+    } else {
+      CAKE.roundIdx = CAKE.rounds.length;
+      CAKE.phase = "ready";
+      CAKE.splitData = null;
+      const resEl = document.getElementById("cakeResult");
+      if (resEl) resEl.hidden = true;
+      renderCakeUI();
+    }
+    drawCakeScene();
+  }
+
+  function cancelCakeSliceAndAnim() {
+    const hadActive = CAKE.slicing || Boolean(CAKE.rafId) || CAKE.phase === "animating";
+    CAKE.slicing = false;
+    CAKE.pointerId = null;
+    CAKE.sliceStart = null;
+    CAKE.sliceEnd = null;
+    if (CAKE.rafId) {
+      cancelAnimationFrame(CAKE.rafId);
+      CAKE.rafId = 0;
+    }
+    if (CAKE.phase === "animating") {
+      settleCakeRoundAfterAnim(true);
+    } else if (hadActive) {
+      drawCakeScene();
+    }
+  }
+
+  function stepCakeAnim(ts) {
+    if (CAKE.phase !== "animating") {
+      CAKE.rafId = 0;
+      return;
+    }
+    if (!CAKE.animStartTs) CAKE.animStartTs = ts;
+    const elapsed = ts - CAKE.animStartTs;
+    CAKE.animProgress = Math.max(0, Math.min(1, elapsed / CAKE_ANIM_SLIDE_MS));
+    drawCakeScene();
+    if (elapsed >= CAKE_ANIM_TOTAL_MS) {
+      settleCakeRoundAfterAnim();
+      return;
+    }
+    CAKE.rafId = requestAnimationFrame(stepCakeAnim);
+  }
+
+  function showCakeInvalidHint(msg) {
+    SoundFX.playInvalid();
+    const resEl = document.getElementById("cakeResult");
+    if (resEl) {
+      resEl.hidden = false;
+      resEl.innerHTML =
+        '<span class="rank-tag" style="background:var(--coral-soft);color:var(--coral)">切空无效</span>' +
+        ' <strong style="font-size:15px;margin-left:6px">' + msg + '</strong>';
+    }
+  }
+
+  function evaluateCakeSlice(lineA, lineB) {
+    const len = Math.hypot(lineB.x - lineA.x, lineB.y - lineA.y);
+    if (len < CAKE_MIN_SLICE_LEN) {
+      showCakeInvalidHint("划线过短（需大于 40px），本轮不扣次数，请一笔划穿蛋糕重试！");
+      drawCakeScene();
+      return;
+    }
+
+    const shape = CAKE_SHAPES[CAKE.roundIdx];
+    if (!shape) return;
+
+    if (!sliceSegmentOverlapsPoly(shape.poly, lineA, lineB)) {
+      showCakeInvalidHint("这一刀切空啦！请让切线穿过蛋糕主体，本轮不扣次数，再试一次。");
+      drawCakeScene();
+      return;
+    }
+
+    const posPoly = clipPolygonHalfPlane(shape.poly, lineA, lineB, true);
+    const negPoly = clipPolygonHalfPlane(shape.poly, lineA, lineB, false);
+    const totalArea = polygonArea(shape.poly);
+    const posArea = polygonArea(posPoly);
+    const negArea = polygonArea(negPoly);
+    const rawPosPct = totalArea > 0 ? (posArea / totalArea) * 100 : 0;
+    const rawNegPct = totalArea > 0 ? (negArea / totalArea) * 100 : 0;
+
+    if (posPoly.length < 3 || negPoly.length < 3 || rawPosPct <= CAKE_MIN_AREA_PCT || rawNegPct <= CAKE_MIN_AREA_PCT) {
+      showCakeInvalidHint("切得太靠边啦（单侧占比 ≤ 0.5%），本轮不扣次数，请重新一刀切开！");
+      drawCakeScene();
+      return;
+    }
+
+    const posPct = Math.round(rawPosPct * 10) / 10;
+    const negPct = Math.round((100 - posPct) * 10) / 10;
+    const cPos = polygonCentroid(posPoly);
+    const cNeg = polygonCentroid(negPoly);
+    const posIsLeft = cPos.x < cNeg.x || (Math.abs(cPos.x - cNeg.x) < 1 && cPos.y < cNeg.y);
+    const leftPct = posIsLeft ? posPct : negPct;
+    const rightPct = posIsLeft ? negPct : posPct;
+    const accuracy = Math.max(0, Math.round((100 - Math.abs(leftPct - 50) * 2) * 10) / 10);
+
+    const ux = (lineB.x - lineA.x) / len;
+    const uy = (lineB.y - lineA.y) / len;
+    const nx = -uy;
+    const ny = ux;
+
+    const chordTs = [];
+    for (let i = 0; i < shape.poly.length; i++) {
+      const S = shape.poly[i];
+      const E = shape.poly[(i + 1) % shape.poly.length];
+      const dS = (S.x - lineA.x) * nx + (S.y - lineA.y) * ny;
+      const dE = (E.x - lineA.x) * nx + (E.y - lineA.y) * ny;
+      if ((dS <= 0 && dE >= 0) || (dS >= 0 && dE <= 0)) {
+        const denom = dS - dE;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dS / denom;
+          const ix = S.x + (E.x - S.x) * t;
+          const iy = S.y + (E.y - S.y) * t;
+          chordTs.push((ix - lineA.x) * ux + (iy - lineA.y) * uy);
+        }
+      }
+    }
+    let chordA = { x: lineA.x, y: lineA.y };
+    let chordB = { x: lineB.x, y: lineB.y };
+    let cutA = { x: lineA.x, y: lineA.y };
+    let cutB = { x: lineB.x, y: lineB.y };
+    if (chordTs.length >= 2) {
+      const chordMin = Math.min(...chordTs);
+      const chordMax = Math.max(...chordTs);
+      const ext = 32;
+      chordA = { x: lineA.x + ux * chordMin, y: lineA.y + uy * chordMin };
+      chordB = { x: lineA.x + ux * chordMax, y: lineA.y + uy * chordMax };
+      cutA = { x: lineA.x + ux * (chordMin - ext), y: lineA.y + uy * (chordMin - ext) };
+      cutB = { x: lineA.x + ux * (chordMax + ext), y: lineA.y + uy * (chordMax + ext) };
+    }
+
+    CAKE.rounds.push({
+      cakeName: shape.name,
+      leftPct,
+      rightPct,
+      accuracy
+    });
+    CAKE.splitData = {
+      cakeIdx: CAKE.roundIdx,
+      posPoly,
+      negPoly,
+      posPct,
+      negPct,
+      nx,
+      ny,
+      lineA: { x: lineA.x, y: lineA.y },
+      lineB: { x: lineB.x, y: lineB.y },
+      chordA,
+      chordB,
+      cutA,
+      cutB
+    };
+    CAKE.phase = "animating";
+    CAKE.animStartTs = 0;
+    CAKE.animProgress = 0;
+
+    SoundFX.playCakeSlice();
+    renderCakeUI();
+
+    const resEl = document.getElementById("cakeResult");
+    if (resEl) {
+      resEl.hidden = false;
+      resEl.innerHTML =
+        '<span class="rank-tag">第 ' + (CAKE.roundIdx + 1) + ' 轮</span>' +
+        ' <strong style="font-size:16px;margin-left:6px">' + shape.name + '：' + leftPct.toFixed(1) + '% / ' + rightPct.toFixed(1) + '% · 精准度 ' + accuracy.toFixed(1) + '%</strong>';
+    }
+
+    stopCakeAnimLoop();
+    CAKE.rafId = requestAnimationFrame(stepCakeAnim);
+  }
+
+  function resetCakeGame() {
+    stopCakeAnimLoop();
+    CAKE.phase = "ready";
+    CAKE.roundIdx = 0;
+    CAKE.rounds = [];
+    CAKE.slicing = false;
+    CAKE.pointerId = null;
+    CAKE.sliceStart = null;
+    CAKE.sliceEnd = null;
+    CAKE.splitData = null;
+    CAKE.animStartTs = 0;
+    CAKE.animProgress = 0;
+    CAKE.cooldownUntil = 0;
+    CAKE.lastSpec = null;
+
+    const resEl = document.getElementById("cakeResult");
+    const posterBtn = document.getElementById("btnPosterCake");
+    if (resEl) resEl.hidden = true;
+    if (posterBtn) posterBtn.hidden = true;
+
+    renderCakeUI();
+    drawCakeScene();
+  }
+
+  // --- GAME 9: Color Hue Eagle Eye — 45s Odd-Color-Out Visual Acuity Challenge ---
+  const HUE_DURATION_SEC = 45;
+  const HUE_PENALTY_SEC = 2;
+  const HUE_COOLDOWN_MS = 500;
+  const HUE_MAX_GRID = 7;
+
+  function loadHueBest() {
+    const raw = safeStorageGet("pf_hue_best", "0");
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+
+  const H = {
+    phase: "idle", // "idle" | "running" | "finished"
+    level: 1,
+    cleared: 0,
+    combo: 0,
+    maxCombo: 0,
+    mistakes: 0,
+    best: loadHueBest(),
+    remainingMs: HUE_DURATION_SEC * 1000,
+    lastTs: 0,
+    rafId: 0,
+    cooldownUntil: 0,
+    gridSize: 2,
+    oddIndex: 0,
+    baseColor: "hsl(24, 62%, 56%)",
+    oddColor: "hsl(38, 62%, 68%)",
+    lastHudKey: "",
+    lastSpec: null
+  };
+
+  function getHueGridSize(level) {
+    const lv = Math.max(1, Math.floor(Number(level) || 1));
+    if (lv <= 2) return 2;
+    if (lv <= 5) return 3;
+    if (lv <= 9) return 4;
+    if (lv <= 14) return 5;
+    if (lv <= 20) return 6;
+    return HUE_MAX_GRID;
+  }
+
+  function getHueRank(cleared) {
+    const score = Number.isFinite(cleared) ? Math.max(0, Math.floor(cleared)) : 0;
+    if (score >= 28) {
+      return {
+        tier: "S",
+        title: "潘通人形色卡",
+        visionAge: "视龄 18 岁",
+        quote: "4 级微弱色差都能一秒锁喉，设计师见了都想请你校准显示器！"
+      };
+    }
+    if (score >= 20) {
+      return {
+        tier: "A",
+        title: "设计师鹰眼",
+        visionAge: "视龄 22 岁",
+        quote: "对暖纸色阶拿捏极准，微调 1% 明度也逃不过你的火眼金睛。"
+      };
+    }
+    if (score >= 12) {
+      return {
+        tier: "B",
+        title: "稳健视觉人类",
+        visionAge: "视龄 28 岁",
+        quote: "日常挑口红色号游刃有余，7×7 终极棋盘再多练两局就能起飞！"
+      };
+    }
+    return {
+      tier: "C",
+      title: "夜视随缘侠",
+      visionAge: "视龄 40+",
+      quote: "建议把屏幕亮度调高一档，闭眼休息 10 秒再来挑战鹰眼段位！"
+    };
+  }
+
+  function generateHueRound(level) {
+    const lv = Math.max(1, Math.floor(Number(level) || 1));
+    const gridSize = getHueGridSize(lv);
+    const total = gridSize * gridSize;
+    const delta = Math.max(4, Math.round(28 - (lv - 1) * 0.85));
+
+    // Warm editorial daylight HSL bands for crisp readability on #FAF7F0
+    const warmBands = [
+      [8, 44],   // terracotta / apricot / ochre
+      [138, 172], // sage / editorial jade
+      [336, 356], // dusty rose / coral blush
+      [190, 214]  // warm slate teal
+    ];
+    const band = warmBands[Math.floor(Math.random() * warmBands.length)];
+    const baseH = Math.round(band[0] + Math.random() * (band[1] - band[0]));
+    const baseS = Math.round(46 + Math.random() * 24);
+    const baseL = Math.round(44 + Math.random() * 18);
+
+    const dirH = Math.random() < 0.5 ? -1 : 1;
+    let dirL = Math.random() < 0.5 ? -1 : 1;
+    const shiftL = Math.max(2, Math.round(delta * 0.46));
+    if (baseL + dirL * shiftL > 76 || baseL + dirL * shiftL < 28) {
+      dirL = -dirL;
+    }
+    const shiftH = Math.max(2, Math.round(delta * 0.65));
+
+    const oddH = (baseH + dirH * shiftH + 360) % 360;
+    const oddL = Math.max(26, Math.min(78, baseL + dirL * shiftL));
+
+    H.gridSize = gridSize;
+    H.oddIndex = Math.floor(Math.random() * total);
+    H.baseColor = "hsl(" + baseH + ", " + baseS + "%, " + baseL + "%)";
+    H.oddColor = "hsl(" + oddH + ", " + baseS + "%, " + oddL + "%)";
+  }
+
+  function stopHueTimerLoop() {
+    if (H.rafId) {
+      cancelAnimationFrame(H.rafId);
+      H.rafId = 0;
+    }
+  }
+
+  function updateHueTimerDisplay() {
+    const hud = document.getElementById("hueHud");
+    const fill = document.getElementById("hueTimerFill");
+    const secVal = Math.max(0, H.remainingMs / 1000);
+    const secStr = secVal.toFixed(1);
+    const hudKey = H.level + "|" + secStr + "|" + H.combo + "|" + H.best;
+
+    if (hud && hudKey !== H.lastHudKey) {
+      H.lastHudKey = hudKey;
+      hud.textContent =
+        "第 " + H.level + " 关 · 剩余 " + secStr + "s · 连击 " + H.combo + " · 最高 " + H.best + " 关";
+    }
+
+    if (fill) {
+      const pct = Math.max(0, Math.min(100, (H.remainingMs / (HUE_DURATION_SEC * 1000)) * 100));
+      fill.style.width = pct.toFixed(2) + "%";
+      fill.classList.toggle("is-warn", secVal <= 12 && secVal > 5);
+      fill.classList.toggle("is-danger", secVal <= 5);
+    }
+  }
+
+  function renderHueGrid() {
+    const grid = document.getElementById("hueGrid");
+    if (!grid) return;
+
+    const total = H.gridSize * H.gridSize;
+    grid.style.gridTemplateColumns = "repeat(" + H.gridSize + ", minmax(0, 1fr))";
+    grid.innerHTML = "";
+
+    for (let i = 0; i < total; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hue-tile";
+      btn.dataset.idx = String(i);
+      btn.style.backgroundColor = i === H.oddIndex ? H.oddColor : H.baseColor;
+      btn.setAttribute("aria-label", "色块 " + (i + 1));
+      if (H.phase === "finished") {
+        btn.disabled = true;
+        if (i === H.oddIndex) btn.classList.add("is-answer");
+      }
+      grid.appendChild(btn);
+    }
+  }
+
+  function setHueHint(text, tone) {
+    const el = document.getElementById("hueHint");
+    if (!el) return;
+    el.textContent = text;
+    el.className = "hue-penalty-note" + (tone ? " " + tone : "");
+  }
+
+  function renderHueUI() {
+    H.lastHudKey = "";
+    updateHueTimerDisplay();
+    renderHueGrid();
+  }
+
+  function finishHueGame() {
+    stopHueTimerLoop();
+    H.phase = "finished";
+    H.remainingMs = 0;
+    H.cooldownUntil = performance.now() + HUE_COOLDOWN_MS;
+
+    const cleared = Number.isFinite(H.cleared) ? Math.max(0, Math.floor(H.cleared)) : 0;
+    const isNewBest = cleared > H.best;
+    if (isNewBest) {
+      H.best = cleared;
+      safeStorageSet("pf_hue_best", String(H.best));
+    }
+
+    const rk = getHueRank(cleared);
+    H.lastSpec = {
+      gameTitle: "👁 色感鹰眼辨色（Color Hue Eagle Eye）",
+      tier: rk.tier,
+      bigMetric: cleared + " 关",
+      rankTitle: rk.title + " · " + rk.visionAge,
+      subMetric: "最高连击 " + H.maxCombo + " · 个人最高：" + H.best + " 关",
+      quote: rk.quote,
+      filename: "hue-eagle-eye-" + cleared
+    };
+
+    SoundFX.playReveal();
+    renderHueUI();
+    setHueHint("时间到！已用 ★ 标出本关异色块位置，点击下方可再来一局或晒海报", "");
+
+    const resEl = document.getElementById("hueResult");
+    const posterBtn = document.getElementById("btnPosterHue");
+    if (resEl) {
+      resEl.hidden = false;
+      resEl.innerHTML =
+        '<span class="rank-tag">' + rk.tier + ' 级</span>' +
+        ' <strong style="font-size:17px;margin-left:6px">' + rk.title + ' · ' + rk.visionAge + '（过关 ' + cleared + ' 关）</strong>' +
+        '<p style="margin:6px 0 0;font-size:13px;color:var(--muted)">最高连击 ' + H.maxCombo + ' 次 · 误点 ' + H.mistakes + ' 次 · 个人最高 ' + H.best + ' 关' + (isNewBest ? ' 🎉 新纪录！' : '') + '</p>' +
+        '<p style="margin:6px 0 0;color:var(--ink-soft)">' + rk.quote + '</p>';
+    }
+    if (posterBtn) posterBtn.hidden = false;
+  }
+
+  function stepHueTimer(ts) {
+    if (H.phase !== "running") {
+      H.rafId = 0;
+      return;
+    }
+    if (H.lastTs > 0 && ts > H.lastTs) {
+      const dtMs = Math.min(100, ts - H.lastTs);
+      H.remainingMs = Math.max(0, H.remainingMs - dtMs);
+    }
+    H.lastTs = ts;
+    updateHueTimerDisplay();
+    if (H.remainingMs <= 0) {
+      finishHueGame();
+      return;
+    }
+    H.rafId = requestAnimationFrame(stepHueTimer);
+  }
+
+  function startHueGame() {
+    if (H.phase === "finished" && performance.now() < H.cooldownUntil) return;
+    stopHueTimerLoop();
+    H.phase = "running";
+    H.level = 1;
+    H.cleared = 0;
+    H.combo = 0;
+    H.maxCombo = 0;
+    H.mistakes = 0;
+    H.remainingMs = HUE_DURATION_SEC * 1000;
+    H.lastTs = 0;
+    H.lastSpec = null;
+
+    const resEl = document.getElementById("hueResult");
+    const posterBtn = document.getElementById("btnPosterHue");
+    if (resEl) resEl.hidden = true;
+    if (posterBtn) posterBtn.hidden = true;
+
+    generateHueRound(H.level);
+    SoundFX.playChoice();
+    renderHueUI();
+    setHueHint("火速找出唯一异色块！点错扣 " + HUE_PENALTY_SEC + " 秒", "");
+    H.rafId = requestAnimationFrame(stepHueTimer);
+  }
+
+  function handleHueTileClick(tileBtn) {
+    if (!tileBtn) return;
+    if (H.phase === "finished") return;
+    if (H.phase === "idle") {
+      startHueGame();
+      return;
+    }
+    if (H.phase !== "running") return;
+
+    const idx = Number(tileBtn.dataset.idx);
+    if (!Number.isInteger(idx)) return;
+
+    if (idx === H.oddIndex) {
+      H.cleared += 1;
+      H.level += 1;
+      H.combo += 1;
+      if (H.combo > H.maxCombo) H.maxCombo = H.combo;
+      SoundFX.playHueHit(H.combo);
+      generateHueRound(H.level);
+      renderHueUI();
+      setHueHint("命中！连击 ×" + H.combo + " · 当前 " + H.gridSize + "×" + H.gridSize + " 棋盘", "is-ok");
+    } else {
+      H.combo = 0;
+      H.mistakes += 1;
+      H.remainingMs = Math.max(0, H.remainingMs - HUE_PENALTY_SEC * 1000);
+      SoundFX.playInvalid();
+      tileBtn.classList.remove("is-wrong");
+      void tileBtn.offsetWidth;
+      tileBtn.classList.add("is-wrong");
+      updateHueTimerDisplay();
+      setHueHint("点错啦！倒扣 " + HUE_PENALTY_SEC + " 秒 · 连击已清零", "is-err");
+      if (H.remainingMs <= 0) {
+        finishHueGame();
+      }
+    }
+  }
+
+  function cancelHueIfRunning() {
+    stopHueTimerLoop();
+    if (H.phase === "running") {
+      H.phase = "idle";
+      H.level = 1;
+      H.cleared = 0;
+      H.combo = 0;
+      H.maxCombo = 0;
+      H.mistakes = 0;
+      H.remainingMs = HUE_DURATION_SEC * 1000;
+      H.lastTs = 0;
+      generateHueRound(1);
+      renderHueUI();
+      setHueHint("已自动暂停并重置，点击「开始 / 再来一局」重新挑战", "");
     }
   }
 
@@ -3979,6 +5344,8 @@
     const tabR = document.getElementById("tabReflex");
     const tabK = document.getElementById("tabCoffee");
     const tabB = document.getElementById("tabBlind10");
+    const tabCk = document.getElementById("tabCake");
+    const tabH = document.getElementById("tabHue");
     const vP = document.getElementById("viewPelican");
     const vO = document.getElementById("viewOffice");
     const vC = document.getElementById("viewCircle");
@@ -3986,6 +5353,8 @@
     const vR = document.getElementById("viewReflex");
     const vK = document.getElementById("viewCoffee");
     const vB = document.getElementById("viewBlind10");
+    const vCk = document.getElementById("viewCake");
+    const vH = document.getElementById("viewHue");
 
     function switchTab(target) {
       const isP = target === "pelican";
@@ -3995,6 +5364,8 @@
       const isR = target === "reflex";
       const isK = target === "coffee";
       const isB = target === "blind10";
+      const isCk = target === "cake";
+      const isH = target === "hue";
       tabP.classList.toggle("active", isP);
       tabO.classList.toggle("active", isO);
       if (tabC) tabC.classList.toggle("active", isC);
@@ -4002,6 +5373,8 @@
       if (tabR) tabR.classList.toggle("active", isR);
       if (tabK) tabK.classList.toggle("active", isK);
       if (tabB) tabB.classList.toggle("active", isB);
+      if (tabCk) tabCk.classList.toggle("active", isCk);
+      if (tabH) tabH.classList.toggle("active", isH);
       vP.hidden = !isP;
       vO.hidden = !isO;
       if (vC) vC.hidden = !isC;
@@ -4009,6 +5382,8 @@
       if (vR) vR.hidden = !isR;
       if (vK) vK.hidden = !isK;
       if (vB) vB.hidden = !isB;
+      if (vCk) vCk.hidden = !isCk;
+      if (vH) vH.hidden = !isH;
       if (!isP) stopPelican();
       if (!isC) cancelCircleDrawIfActive();
       if (!isI) {
@@ -4019,6 +5394,8 @@
       if (!isR) cancelReflexWaitIfActive();
       if (!isK) cancelCoffeePourAndLoop();
       if (!isB) cancelBlind10IfRunning();
+      if (!isCk) cancelCakeSliceAndAnim();
+      if (!isH) cancelHueIfRunning();
       if (isC) drawCircleScene();
       if (isI) drawInkTownScene();
       if (isR) {
@@ -4033,6 +5410,13 @@
         renderBlind10UI();
         focusBlind10Pad();
       }
+      if (isCk) {
+        renderCakeUI();
+        drawCakeScene();
+      }
+      if (isH) {
+        renderHueUI();
+      }
     }
 
     tabP.addEventListener("click", () => switchTab("pelican"));
@@ -4042,6 +5426,8 @@
     if (tabR) tabR.addEventListener("click", () => switchTab("reflex"));
     if (tabK) tabK.addEventListener("click", () => switchTab("coffee"));
     if (tabB) tabB.addEventListener("click", () => switchTab("blind10"));
+    if (tabCk) tabCk.addEventListener("click", () => switchTab("cake"));
+    if (tabH) tabH.addEventListener("click", () => switchTab("hue"));
 
     const soundBtn = document.getElementById("btnSoundToggle");
     syncSoundToggleButton();
@@ -4119,6 +5505,8 @@
       cancelReflexWaitIfActive();
       cancelCoffeePourAndLoop();
       cancelBlind10IfRunning();
+      cancelCakeSliceAndAnim();
+      cancelHueIfRunning();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
@@ -4131,6 +5519,8 @@
         cancelReflexWaitIfActive();
         cancelCoffeePourAndLoop();
         cancelBlind10IfRunning();
+        cancelCakeSliceAndAnim();
+        cancelHueIfRunning();
       }
     });
 
@@ -4607,6 +5997,9 @@
       el.addEventListener("pointerdown", (e) => {
         if (e.button != null && e.button !== 0 && e.pointerType === "mouse") return;
         e.preventDefault();
+        if (K.pointerHolding) return;
+        beginCoffeePourInput("pointer");
+        if (!K.pointerHolding) return;
         try {
           if (typeof el.setPointerCapture === "function" && e.pointerId != null) {
             el.setPointerCapture(e.pointerId);
@@ -4614,7 +6007,6 @@
         } catch (_) {}
         K.pointerId = e.pointerId != null ? e.pointerId : 0;
         K.pointerSource = el;
-        beginCoffeePourInput("pointer");
       });
 
       const handleCoffeePointerRelease = (e) => {
@@ -4737,5 +6129,144 @@
     });
 
     renderBlind10UI();
+
+    // --- Perfect Cake Slicer bindings ---
+    const btnResetCake = document.getElementById("btnResetCake");
+    const btnPosterCake = document.getElementById("btnPosterCake");
+
+    if (cakeCanvas) {
+      const getCakeLogicalPoint = (e) => {
+        const rect = cakeCanvas.getBoundingClientRect();
+        const w = rect.width || CAKE_W;
+        const h = rect.height || CAKE_H;
+        return {
+          x: ((e.clientX - rect.left) / w) * CAKE_W,
+          y: ((e.clientY - rect.top) / h) * CAKE_H
+        };
+      };
+
+      cakeCanvas.addEventListener("pointerdown", (e) => {
+        if (CAKE.slicing) return;
+        if (e.button != null && e.button !== 0 && e.pointerType === "mouse") return;
+        if (CAKE.phase === "finished") {
+          if (performance.now() >= CAKE.cooldownUntil) {
+            e.preventDefault();
+            SoundFX.playChoice();
+            resetCakeGame();
+          }
+          return;
+        }
+        if (CAKE.phase !== "ready") return;
+        e.preventDefault();
+        try {
+          if (typeof cakeCanvas.setPointerCapture === "function" && e.pointerId != null) {
+            cakeCanvas.setPointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+
+        const resEl = document.getElementById("cakeResult");
+        if (resEl) resEl.hidden = true;
+
+        const pt = getCakeLogicalPoint(e);
+        CAKE.slicing = true;
+        CAKE.pointerId = e.pointerId != null ? e.pointerId : 0;
+        CAKE.sliceStart = pt;
+        CAKE.sliceEnd = pt;
+        SoundFX.playDrawStart();
+        drawCakeScene();
+      });
+
+      cakeCanvas.addEventListener("pointermove", (e) => {
+        if (!CAKE.slicing) return;
+        if (e.pointerId != null && e.pointerId !== CAKE.pointerId) return;
+        e.preventDefault();
+        CAKE.sliceEnd = getCakeLogicalPoint(e);
+        drawCakeScene();
+      });
+
+      const releaseCakeCapture = (e) => {
+        try {
+          if (typeof cakeCanvas.releasePointerCapture === "function" && e && e.pointerId != null) {
+            if (typeof cakeCanvas.hasPointerCapture !== "function" || cakeCanvas.hasPointerCapture(e.pointerId)) {
+              cakeCanvas.releasePointerCapture(e.pointerId);
+            }
+          }
+        } catch (_) {}
+      };
+
+      cakeCanvas.addEventListener("pointerup", (e) => {
+        if (!CAKE.slicing) return;
+        if (e && e.pointerId != null && e.pointerId !== CAKE.pointerId) return;
+        releaseCakeCapture(e);
+        const startPt = CAKE.sliceStart;
+        const endPt = e ? getCakeLogicalPoint(e) : CAKE.sliceEnd;
+        CAKE.slicing = false;
+        CAKE.pointerId = null;
+        CAKE.sliceStart = null;
+        CAKE.sliceEnd = null;
+        if (startPt && endPt) {
+          evaluateCakeSlice(startPt, endPt);
+        } else {
+          drawCakeScene();
+        }
+      });
+
+      const abortCakePointer = (e) => {
+        if (!CAKE.slicing) return;
+        if (e && e.pointerId != null && e.pointerId !== CAKE.pointerId) return;
+        releaseCakeCapture(e);
+        CAKE.slicing = false;
+        CAKE.pointerId = null;
+        CAKE.sliceStart = null;
+        CAKE.sliceEnd = null;
+        drawCakeScene();
+      };
+
+      cakeCanvas.addEventListener("pointercancel", abortCakePointer);
+      cakeCanvas.addEventListener("lostpointercapture", abortCakePointer);
+    }
+
+    if (btnResetCake) {
+      btnResetCake.addEventListener("click", () => {
+        SoundFX.playChoice();
+        resetCakeGame();
+      });
+    }
+
+    if (btnPosterCake) {
+      btnPosterCake.addEventListener("click", () => {
+        if (CAKE.lastSpec) downloadPosterPng(CAKE.lastSpec);
+      });
+    }
+
+    resetCakeGame();
+
+    // --- Color Hue Eagle Eye bindings ---
+    const hueGrid = document.getElementById("hueGrid");
+    const btnStartHue = document.getElementById("btnStartHue");
+    const btnPosterHue = document.getElementById("btnPosterHue");
+
+    if (hueGrid) {
+      hueGrid.addEventListener("click", (e) => {
+        const tileBtn = e.target && e.target.closest ? e.target.closest(".hue-tile") : null;
+        if (!tileBtn) return;
+        handleHueTileClick(tileBtn);
+      });
+    }
+
+    if (btnStartHue) {
+      btnStartHue.addEventListener("click", () => {
+        startHueGame();
+      });
+    }
+
+    if (btnPosterHue) {
+      btnPosterHue.addEventListener("click", () => {
+        if (H.lastSpec) downloadPosterPng(H.lastSpec);
+      });
+    }
+
+    generateHueRound(1);
+    renderHueUI();
   });
 })();

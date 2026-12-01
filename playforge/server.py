@@ -18,6 +18,7 @@ from playforge.engine import (
 )
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 def create_server(host: str = "127.0.0.1", port: int = 8094) -> ThreadingHTTPServer:
@@ -69,7 +70,13 @@ def create_server(host: str = "127.0.0.1", port: int = 8094) -> ThreadingHTTPSer
             if not target.is_relative_to(web_root) or not target.is_file():
                 return self._send(b"Not Found", "text/plain", HTTPStatus.NOT_FOUND, send_body=send_body)
             ctype, _ = mimetypes.guess_type(str(target))
-            suffix = "; charset=utf-8" if (ctype or "").startswith("text/") or (ctype or "").endswith("javascript") else ""
+            suffix = (
+                "; charset=utf-8"
+                if (ctype or "").startswith("text/")
+                or (ctype or "").endswith("javascript")
+                or (ctype or "").endswith("+json")
+                else ""
+            )
             self._send(target.read_bytes(), (ctype or "application/octet-stream") + suffix, send_body=send_body)
 
         def do_GET(self) -> None:
