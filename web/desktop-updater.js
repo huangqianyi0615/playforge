@@ -15,7 +15,7 @@
     const style = document.createElement("style");
     style.id = "pfDesktopUpdaterStyle";
     style.textContent = [
-      ".pf-upd-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid #d9d0c1;background:#fffdf9;color:#2b2620;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}",
+      ".pf-upd-pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:999px;border:1.5px solid #1f8a70;background:#eef8f4;color:#166b56;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:transform 0.12s ease,background 0.15s ease}",
       ".pf-upd-pill:hover{border-color:#1f8a70;color:#1f8a70}",
       ".pf-upd-pill.has-update{background:#1f8a70;color:#fff;border-color:#1f8a70}",
       ".pf-upd-backdrop{position:fixed;inset:0;background:rgba(28,24,20,0.48);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9999}",
@@ -132,10 +132,10 @@
         showUpdateModal(info);
       } else {
         pill.classList.remove("has-update");
-        pill.textContent = "v" + currentVersion + (silent ? " · 检查更新" : " · 已是最新");
+        pill.textContent = "v" + currentVersion + (silent ? " · ↻ 检查更新" : " · 已是最新");
       }
     } catch (_err) {
-      pill.textContent = silent ? ("v" + currentVersion + " · 检查更新") : ("v" + currentVersion + " · 暂无法连网");
+      pill.textContent = silent ? ("v" + currentVersion + " · ↻ 检查更新") : ("v" + currentVersion + " · 暂无法连网");
     } finally {
       pill.disabled = false;
       if (!silent && pill.textContent === "检查更新中…") pill.textContent = prevText;
@@ -148,12 +148,14 @@
       const v = await invoke("get_app_version");
       if (v) currentVersion = String(v);
     } catch (_err) {}
-    const host = document.querySelector(".tabs") || document.querySelector(".topbar") || document.body;
+    const brand = document.querySelector(".topbar .brand");
+    if (brand) { brand.style.width = "100%"; brand.style.alignItems = "center"; }
+    const host = brand || document.querySelector(".topbar") || document.body;
     const pill = document.createElement("button");
     pill.type = "button";
     pill.id = "pfDesktopUpdateBtn";
     pill.className = "pf-upd-pill";
-    pill.textContent = "v" + currentVersion + " · 检查更新";
+    pill.textContent = "v" + currentVersion + " · ↻ 检查更新";
     pill.addEventListener("click", function () {
       runCheck(pill, false);
     });

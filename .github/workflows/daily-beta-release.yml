@@ -41,32 +41,21 @@ jobs:
               exit 0
             fi
           fi
-          CUR=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
-          NEXT=$(python3 - "$CUR" "${{ inputs.bump || 'patch' }}" << 'PY'
-          import sys
-          maj, min_, pat = [int(x) for x in sys.argv[1].split(".")]
-          mode = sys.argv[2]
-          if mode == "minor":
-              min_ += 1; pat = 0
-          else:
-              pat += 1
-          print(f"{maj}.{min_}.{pat}")
-          PY
-          )
+          BUMP="${{ inputs.bump || 'patch' }}"
+          NEXT=$(node -e '
+            const fs = require("fs");
+            const conf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            let [maj, min, pat] = conf.version.split(".").map(Number);
+            if (process.argv[1] === "minor") { min += 1; pat = 0; } else { pat += 1; }
+            const next = `${maj}.${min}.${pat}`;
+            conf.version = next;
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(conf, null, 2) + "\n");
+            const cargoPath = "src-tauri/Cargo.toml";
+            const cargo = fs.readFileSync(cargoPath, "utf8").replace(/^version\s*=\s*"[^"]+"/m, `version = "${next}"`);
+            fs.writeFileSync(cargoPath, cargo);
+            console.log(next);
+          ' "$BUMP")
           TAG="v${NEXT}"
-          python3 - "$NEXT" << 'PY'
-          import json, re, sys, pathlib
-          ver = sys.argv[1]
-          p_conf = pathlib.Path("src-tauri/tauri.conf.json")
-          conf = json.loads(p_conf.read_text(encoding="utf-8"))
-          conf["version"] = ver
-          p_conf.write_text(json.dumps(conf, ensure_ascii=False, indent=2) + "
-", encoding="utf-8")
-          p_cargo = pathlib.Path("src-tauri/Cargo.toml")
-          cargo = p_cargo.read_text(encoding="utf-8")
-          cargo = re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', cargo, count=1)
-          p_cargo.write_text(cargo, encoding="utf-8")
-          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src-tauri/tauri.conf.json src-tauri/Cargo.toml
