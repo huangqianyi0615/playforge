@@ -913,11 +913,16 @@ class PlayForgeTest(unittest.TestCase):
 
 
     def test_tauri_desktop_updater_blueprint_and_workflows_valid(self):
-        import tomllib
         root = Path(__file__).resolve().parent.parent
-        cargo = tomllib.loads((root / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))
-        self.assertEqual(cargo["package"]["name"], "playforge-desktop")
-        self.assertIn("tauri", cargo["dependencies"])
+        cargo_txt = (root / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+        try:
+            import tomllib
+            cargo = tomllib.loads(cargo_txt)
+            self.assertEqual(cargo["package"]["name"], "playforge-desktop")
+            self.assertIn("tauri", cargo["dependencies"])
+        except ModuleNotFoundError:
+            self.assertIn('name = "playforge-desktop"', cargo_txt)
+            self.assertIn("tauri-plugin-updater", cargo_txt)
 
         conf = json.loads((root / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
         self.assertEqual(conf["build"]["frontendDist"], "../web")
@@ -931,6 +936,8 @@ class PlayForgeTest(unittest.TestCase):
 
         caps = json.loads((root / "src-tauri" / "capabilities" / "default.json").read_text(encoding="utf-8"))
         self.assertIn("updater:default", caps["permissions"])
+        self.assertIn("core:window:allow-start-dragging", caps["permissions"])
+        self.assertFalse(conf["app"]["windows"][0]["decorations"])
 
         updater_js = (root / "web" / "desktop-updater.js").read_text(encoding="utf-8")
         self.assertIn("window.__TAURI__", updater_js)

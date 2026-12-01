@@ -1,41 +1,121 @@
 (function () {
   "use strict";
-  if (typeof window === "undefined" || !window.__TAURI__ || !window.__TAURI__.core) {
-    return;
-  }
 
-  const invoke = window.__TAURI__.core.invoke;
-  const listen = window.__TAURI__.event && window.__TAURI__.event.listen;
-  let currentVersion = "0.1.0";
+  const GAME_TAB_IDS = [
+    "tabPelican",
+    "tabOffice",
+    "tabCircle",
+    "tabInkTown",
+    "tabReflex",
+    "tabCoffee",
+    "tabBlind10"
+  ];
+  const GAME_VIEW_IDS = [
+    "viewPelican",
+    "viewOffice",
+    "viewCircle",
+    "viewInkTown",
+    "viewReflex",
+    "viewCoffee",
+    "viewBlind10"
+  ];
+
+  const isTauri = typeof window !== "undefined" && Boolean(window.__TAURI__ && window.__TAURI__.core);
+  const invoke = isTauri ? window.__TAURI__.core.invoke : null;
+  const listen = isTauri && window.__TAURI__.event ? window.__TAURI__.event.listen : null;
+
+  let currentVersion = "0.2.0";
   let modalEl = null;
   let unlistenProgress = null;
 
-  function ensureStyles() {
+  function safeGet(k) {
+    try { return window.localStorage.getItem(k); } catch (_e) { return null; }
+  }
+  function safeSet(k, v) {
+    try { window.localStorage.setItem(k, v); } catch (_e) {}
+  }
+
+  function refreshDashboardStats() {
+    const el = document.getElementById("kpiRecordsVal");
+    if (!el) return;
+    let count = 0;
+    try {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i) || "";
+        if (/best|record|high|pelican|circle|reflex|coffee|blind10|inktown/i.test(k)) {
+          const val = window.localStorage.getItem(k);
+          if (val && val !== "0" && val !== "{}" && val !== "[]") count++;
+        }
+      }
+    } catch (_e) {}
+    el.textContent = Math.min(7, count) + " / 7";
+  }
+
+  function showHomeView() {
+    const home = document.getElementById("viewHome");
+    const tabHome = document.getElementById("tabHome");
+    const tbHome = document.getElementById("tbHomeBtn");
+    GAME_VIEW_IDS.forEach(function (id) {
+      const v = document.getElementById(id);
+      if (v) v.hidden = true;
+    });
+    GAME_TAB_IDS.forEach(function (id) {
+      const t = document.getElementById(id);
+      if (t) t.classList.remove("active");
+    });
+    if (home) home.hidden = false;
+    if (tabHome) tabHome.classList.add("active");
+    if (tbHome) tbHome.classList.add("active");
+    refreshDashboardStats();
+  }
+
+  function hideHomeView() {
+    const home = document.getElementById("viewHome");
+    const tabHome = document.getElementById("tabHome");
+    const tbHome = document.getElementById("tbHomeBtn");
+    if (home) home.hidden = true;
+    if (tabHome) tabHome.classList.remove("active");
+    if (tbHome) tbHome.classList.remove("active");
+  }
+
+  function launchGameTab(tabId) {
+    hideHomeView();
+    const el = document.getElementById(tabId);
+    if (el) el.click();
+  }
+
+  function applyTheme(dark) {
+    document.body.classList.toggle("dark", dark);
+    safeSet("playforge_theme", dark ? "dark" : "light");
+    const ico = document.getElementById("icoTheme");
+    if (ico) {
+      ico.innerHTML = dark
+        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+        : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>';
+    }
+  }
+
+  function ensureUpdaterModalStyles() {
     if (document.getElementById("pfDesktopUpdaterStyle")) return;
     const style = document.createElement("style");
     style.id = "pfDesktopUpdaterStyle";
     style.textContent = [
-      ".pf-upd-pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:999px;border:1.5px solid #1f8a70;background:#eef8f4;color:#166b56;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:transform 0.12s ease,background 0.15s ease}",
-      ".pf-upd-pill:hover{border-color:#1f8a70;color:#1f8a70}",
-      ".pf-upd-pill.has-update{background:#1f8a70;color:#fff;border-color:#1f8a70}",
-      ".pf-upd-backdrop{position:fixed;inset:0;background:rgba(28,24,20,0.48);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9999}",
+      ".pf-upd-backdrop{position:fixed;inset:0;background:rgba(17,24,39,0.52);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9999;backdrop-filter:blur(3px)}",
       ".pf-upd-backdrop[hidden]{display:none}",
-      ".pf-upd-card{width:min(460px,100%);background:#faf7f0;color:#221e1a;border:1px solid #d9d0c1;border-radius:16px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.22);font-family:system-ui,-apple-system,sans-serif}",
-      ".pf-upd-title{margin:0 0 6px;font-size:17px;font-weight:800}",
-      ".pf-upd-meta{font-size:12.5px;color:#6c6256;margin-bottom:10px}",
-      ".pf-upd-notes{max-height:160px;overflow:auto;background:#fffdf9;border:1px solid #e6dfd2;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55;white-space:pre-wrap;margin-bottom:12px}",
-      ".pf-upd-bar-wrap{height:8px;background:#e8e1d3;border-radius:999px;overflow:hidden;margin-bottom:10px}",
-      ".pf-upd-bar{height:100%;width:0%;background:#1f8a70;transition:width 0.15s ease}",
-      ".pf-upd-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}",
-      ".pf-upd-btn{padding:8px 14px;border-radius:10px;border:1px solid #d9d0c1;background:#fffdf9;color:#221e1a;font-size:13px;font-weight:700;cursor:pointer}",
-      ".pf-upd-btn.primary{background:#1f8a70;color:#fff;border-color:#1f8a70}",
-      ".pf-upd-btn:disabled{opacity:0.6;cursor:not-allowed}"
+      ".pf-upd-card{width:min(440px,100%);background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:12px;padding:18px 20px;box-shadow:var(--shadow)}",
+      ".pf-upd-title{margin:0 0 6px;font-size:16px;font-weight:700}",
+      ".pf-upd-meta{font-size:12.5px;color:var(--muted);margin-bottom:10px}",
+      ".pf-upd-notes{max-height:160px;overflow:auto;background:var(--sb-bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.55;white-space:pre-wrap;margin-bottom:12px}",
+      ".pf-upd-bar-wrap{height:7px;background:var(--surface-soft);border-radius:999px;overflow:hidden;margin-bottom:10px}",
+      ".pf-upd-bar{height:100%;width:0%;background:var(--jade);transition:width 0.15s ease}",
+      ".pf-upd-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}"
     ].join("");
     document.head.appendChild(style);
   }
 
   function ensureModal() {
     if (modalEl) return modalEl;
+    ensureUpdaterModalStyles();
     modalEl = document.createElement("div");
     modalEl.className = "pf-upd-backdrop";
     modalEl.hidden = true;
@@ -49,8 +129,8 @@
         '<div class="pf-upd-bar-wrap" id="pfUpdBarWrap" hidden><div class="pf-upd-bar" id="pfUpdBar"></div></div>' +
         '<div class="pf-upd-meta" id="pfUpdStatus" hidden></div>' +
         '<div class="pf-upd-actions">' +
-          '<button type="button" class="pf-upd-btn" id="pfUpdLater">稍后再说</button>' +
-          '<button type="button" class="pf-upd-btn primary" id="pfUpdInstall">立即更新并重启</button>' +
+          '<button type="button" class="btn" id="pfUpdLater">稍后再说</button>' +
+          '<button type="button" class="btn btn-jade" id="pfUpdInstall">立即更新并重启</button>' +
         '</div>' +
       '</div>';
     document.body.appendChild(modalEl);
@@ -65,6 +145,7 @@
   }
 
   async function startInstall() {
+    if (!invoke) return;
     const m = ensureModal();
     const installBtn = m.querySelector("#pfUpdInstall");
     const laterBtn = m.querySelector("#pfUpdLater");
@@ -111,7 +192,7 @@
     const m = ensureModal();
     m.querySelector("#pfUpdTitle").textContent = "发现新版本 v" + (info.version || "");
     m.querySelector("#pfUpdMeta").textContent = "当前版本 v" + (info.current_version || currentVersion) + " → 新版本 v" + (info.version || "");
-    m.querySelector("#pfUpdNotes").textContent = (info.body && String(info.body).trim()) || "包含最新自动迭代小游戏与体验优化，点击即可自动升级。";
+    m.querySelector("#pfUpdNotes").textContent = (info.body && String(info.body).trim()) || "包含最新桌面工作台升级与小游戏优化，点击即可自动更新。";
     m.querySelector("#pfUpdBarWrap").hidden = true;
     m.querySelector("#pfUpdStatus").hidden = true;
     m.querySelector("#pfUpdInstall").disabled = false;
@@ -119,50 +200,128 @@
     m.hidden = false;
   }
 
-  async function runCheck(pill, silent) {
-    pill.disabled = true;
-    const prevText = pill.textContent;
-    if (!silent) pill.textContent = "检查更新中…";
+  async function runCheck(silent) {
+    const pill = document.getElementById("pfDesktopUpdateBtn");
+    const label = document.getElementById("pfDesktopUpdateLabel");
+    if (!invoke) {
+      if (!silent && label) label.textContent = "v" + currentVersion + " · Web";
+      return;
+    }
+    if (pill) pill.disabled = true;
+    if (!silent && label) label.textContent = "检查中…";
     try {
       const info = await invoke("check_app_update");
       if (info && info.current_version) currentVersion = info.current_version;
       if (info && info.available) {
-        pill.classList.add("has-update");
-        pill.textContent = "⬆ 新版本 v" + info.version;
+        if (pill) pill.classList.add("has-update");
+        if (label) label.textContent = "新版本 v" + info.version;
         showUpdateModal(info);
       } else {
-        pill.classList.remove("has-update");
-        pill.textContent = "v" + currentVersion + (silent ? " · ↻ 检查更新" : " · 已是最新");
+        if (pill) pill.classList.remove("has-update");
+        if (label) label.textContent = silent ? ("v" + currentVersion) : ("v" + currentVersion + " 最新");
       }
     } catch (_err) {
-      pill.textContent = silent ? ("v" + currentVersion + " · ↻ 检查更新") : ("v" + currentVersion + " · 暂无法连网");
+      if (label) label.textContent = silent ? ("v" + currentVersion) : ("v" + currentVersion + " 离线");
     } finally {
-      pill.disabled = false;
-      if (!silent && pill.textContent === "检查更新中…") pill.textContent = prevText;
+      if (pill) pill.disabled = false;
     }
   }
 
   async function boot() {
-    ensureStyles();
-    try {
-      const v = await invoke("get_app_version");
-      if (v) currentVersion = String(v);
-    } catch (_err) {}
-    const brand = document.querySelector(".topbar .brand");
-    if (brand) { brand.style.width = "100%"; brand.style.alignItems = "center"; }
-    const host = brand || document.querySelector(".topbar") || document.body;
-    const pill = document.createElement("button");
-    pill.type = "button";
-    pill.id = "pfDesktopUpdateBtn";
-    pill.className = "pf-upd-pill";
-    pill.textContent = "v" + currentVersion + " · ↻ 检查更新";
-    pill.addEventListener("click", function () {
-      runCheck(pill, false);
+    applyTheme(safeGet("playforge_theme") === "dark");
+
+    const tabHome = document.getElementById("tabHome");
+    const tbHome = document.getElementById("tbHomeBtn");
+    if (tabHome) tabHome.addEventListener("click", showHomeView);
+    if (tbHome) tbHome.addEventListener("click", showHomeView);
+
+    GAME_TAB_IDS.forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", hideHomeView, true);
     });
-    host.appendChild(pill);
-    setTimeout(function () {
-      runCheck(pill, true);
-    }, 3500);
+
+    document.querySelectorAll("[data-launch]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        launchGameTab(btn.getAttribute("data-launch"));
+      });
+    });
+
+    function launchRandom() {
+      const pick = GAME_TAB_IDS[Math.floor(Math.random() * GAME_TAB_IDS.length)];
+      launchGameTab(pick);
+    }
+    const tbRand = document.getElementById("tbRandomBtn");
+    const actRand = document.getElementById("actRandom");
+    if (tbRand) tbRand.addEventListener("click", launchRandom);
+    if (actRand) actRand.addEventListener("click", launchRandom);
+
+    const searchEl = document.getElementById("sbSearchInput");
+    if (searchEl) {
+      searchEl.addEventListener("input", function () {
+        const q = (searchEl.value || "").trim().toLowerCase();
+        document.querySelectorAll(".tabs .tab").forEach(function (t) {
+          if (t.id === "tabHome") return;
+          const hay = ((t.getAttribute("data-search") || "") + " " + (t.textContent || "")).toLowerCase();
+          t.classList.toggle("is-hidden-by-search", Boolean(q) && hay.indexOf(q) === -1);
+        });
+      });
+    }
+
+    function toggleSidebar() {
+      const shell = document.getElementById("appShell");
+      if (shell) shell.classList.toggle("sb-collapsed");
+    }
+    const btnSb = document.getElementById("btnToggleSidebar");
+    const actSb = document.getElementById("actSidebar");
+    if (btnSb) btnSb.addEventListener("click", toggleSidebar);
+    if (actSb) actSb.addEventListener("click", toggleSidebar);
+
+    function toggleTheme() {
+      applyTheme(!document.body.classList.contains("dark"));
+    }
+    const btnTheme = document.getElementById("btnThemeToggle");
+    const actTheme = document.getElementById("actTheme");
+    if (btnTheme) btnTheme.addEventListener("click", toggleTheme);
+    if (actTheme) actTheme.addEventListener("click", toggleTheme);
+
+    window.addEventListener("keydown", function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "0") { showHomeView(); return; }
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < GAME_TAB_IDS.length) {
+        launchGameTab(GAME_TAB_IDS[idx]);
+      }
+    });
+
+    const updBtn = document.getElementById("pfDesktopUpdateBtn");
+    const actUpd = document.getElementById("actUpdate");
+    if (updBtn) updBtn.addEventListener("click", function () { runCheck(false); });
+    if (actUpd) actUpd.addEventListener("click", function () { runCheck(false); });
+
+    if (isTauri && invoke) {
+      const wc = document.getElementById("pfWinControls");
+      if (wc) wc.hidden = false;
+      const minBtn = document.getElementById("pfWinMin");
+      const maxBtn = document.getElementById("pfWinMax");
+      const closeBtn = document.getElementById("pfWinClose");
+      const dragSpacer = document.getElementById("tbDragSpacer");
+      if (minBtn) minBtn.addEventListener("click", function () { invoke("window_minimize").catch(function () {}); });
+      if (maxBtn) maxBtn.addEventListener("click", function () { invoke("window_toggle_maximize").catch(function () {}); });
+      if (closeBtn) closeBtn.addEventListener("click", function () { invoke("window_close").catch(function () {}); });
+      if (dragSpacer) dragSpacer.addEventListener("dblclick", function () { invoke("window_toggle_maximize").catch(function () {}); });
+
+      try {
+        const v = await invoke("get_app_version");
+        if (v) currentVersion = String(v);
+      } catch (_err) {}
+      const label = document.getElementById("pfDesktopUpdateLabel");
+      if (label) label.textContent = "v" + currentVersion;
+      setTimeout(function () { runCheck(true); }, 3000);
+    }
+
+    refreshDashboardStats();
   }
 
   if (document.readyState === "loading") {

@@ -1,6 +1,6 @@
 [package]
 name = "playforge-desktop"
-version = "0.1.1"
+version = "0.2.0"
 description = "PlayForge — Creative Physics Mini-Game Studio & 3:4 Poster Forge"
 authors = ["huangqianyi0615"]
 license = "MIT"
