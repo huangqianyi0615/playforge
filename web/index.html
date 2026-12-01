@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PlayForge 🎮 — 创意物理小游戏 & 小红书 3:4 晒图海报工坊</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .inktown-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .inktown-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
+    .inktown-canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+    .inktown-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .inktown-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .inktown-label { font-size: 12.5px; font-weight: 800; color: var(--ink-soft); letter-spacing: 0.02em; }
+    .inktown-palette { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+    .inktown-tile-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 7px 4px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--ink); font-size: 11.5px; font-weight: 700;
+      cursor: pointer; min-width: 0; text-align: center; user-select: none;
+    }
+    .inktown-tile-btn:hover { background: var(--surface-soft); border-color: var(--ink-soft); }
+    .inktown-tile-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .inktown-tile-ico { font-size: 16px; line-height: 1.1; }
+    .inktown-tile-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .inktown-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .inktown-pill {
+      border: 1px solid var(--border); background: var(--surface-soft); color: var(--ink-soft);
+      border-radius: 999px; padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .inktown-pill:hover { border-color: var(--ink-soft); color: var(--ink); }
+    .inktown-pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .inktown-pill.is-eraser.active { background: var(--coral); border-color: var(--coral); color: #fff; }
+    .inktown-pill.is-pro { border-style: dashed; border-color: var(--gold); background: var(--gold-soft); color: var(--ink); }
+    .inktown-pill.is-pro.active { border-style: solid; background: var(--gold); color: #fff; border-color: var(--gold); }
+    .inktown-badge { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 999px; background: var(--gold); color: #fff; margin-left: 4px; vertical-align: middle; }
+    .inktown-pill.active .inktown-badge { background: rgba(255,255,255,0.24); color: #fff; }
+    .inktown-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md);
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .inktown-input-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .inktown-input {
+      flex: 1 1 180px; min-width: 0; max-width: 100%;
+      padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--ink); font-size: 13.5px; font-weight: 600;
+    }
+    .inktown-input:focus { outline: 2px solid var(--coral); outline-offset: 1px; }
+    .inktown-export-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .inktown-status { font-size: 12.5px; color: var(--muted); margin: 0; }
+    .inktown-status.ok { color: var(--jade); font-weight: 700; }
+    .inktown-status.err { color: var(--coral); font-weight: 700; }
+    @media (max-width: 720px) {
+      .inktown-palette { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .inktown-export-actions .btn { flex: 1 1 auto; }
+    }
+    .reflex-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .reflex-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
+    .reflex-pad {
+      width: 100%; min-height: 248px; padding: 28px 20px; border-radius: 18px;
+      border: 2px solid var(--border); background: var(--surface-soft); color: var(--ink);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      text-align: center; cursor: pointer; touch-action: manipulation;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+    }
+    .reflex-pad:active { transform: scale(0.992); }
+    .reflex-pad:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    .reflex-pad.is-idle { background: linear-gradient(180deg, #FFFDF8, var(--surface-soft)); border-style: dashed; border-color: #D6C9B2; }
+    .reflex-pad.is-waiting { background: var(--coral); border-color: #B9382C; color: #FFFFFF; }
+    .reflex-pad.is-ready { background: var(--jade); border-color: #0F6347; color: #FFFFFF; }
+    .reflex-pad.is-foul { background: var(--coral-soft); border-color: var(--coral); color: var(--coral); }
+    .reflex-pad.is-round { background: var(--gold-soft); border-color: var(--gold); color: var(--ink); }
+    .reflex-pad.is-finished { background: linear-gradient(135deg, var(--jade-soft), #FFFDF8); border-color: var(--jade); color: var(--ink); }
+    .reflex-badge {
+      display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 800; letter-spacing: 0.04em;
+      background: rgba(28, 32, 41, 0.08); color: inherit;
+    }
+    .reflex-pad.is-waiting .reflex-badge,
+    .reflex-pad.is-ready .reflex-badge { background: rgba(255, 255, 255, 0.22); color: #FFFFFF; }
+    .reflex-main { font-size: clamp(26px, 5vw, 40px); font-weight: 900; line-height: 1.2; letter-spacing: -0.02em; }
+    .reflex-sub { font-size: 14px; font-weight: 600; opacity: 0.88; max-width: 480px; }
+    .reflex-rounds {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+      margin-top: 14px;
+    }
+    .reflex-pill {
+      min-width: 0; padding: 9px 6px; border-radius: 12px; text-align: center;
+      border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+      font-size: 12.5px; font-weight: 700;
+    }
+    .reflex-pill-idx { display: block; font-size: 11px; opacity: 0.78; margin-bottom: 2px; }
+    .reflex-pill-val { display: block; font-size: 14px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; }
+    .reflex-pill.is-done { background: var(--surface); border-color: #D6C9B2; color: var(--ink); }
+    .reflex-pill.is-current { border-color: var(--coral); background: var(--coral-soft); color: var(--coral); }
+    .reflex-pill.is-fastest { border-color: var(--jade); background: var(--jade-soft); color: var(--jade); }
+    @media (max-width: 640px) {
+      .reflex-pad { min-height: 214px; padding: 22px 14px; }
+      .reflex-rounds { gap: 6px; }
+      .reflex-pill { padding: 7px 4px; }
+      .reflex-pill-val { font-size: 12.5px; }
+    }
+    .coffee-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .coffee-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
+    .coffee-canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: pointer; }
+    .coffee-pour-wrap { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .coffee-pour-btn {
+      width: 100%; max-width: 100%; padding: 15px 16px; border-radius: 14px;
+      border: 2px solid #8F4D1E; background: linear-gradient(180deg, #B5692D, #8F4D1E);
+      color: #FFFDF8; font-size: 15.5px; font-weight: 800; letter-spacing: 0.01em;
+      cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      touch-action: none; box-shadow: 0 6px 16px rgba(143, 77, 30, 0.22);
+      transition: transform 0.08s ease, box-shadow 0.12s ease, background 0.12s ease;
+    }
+    .coffee-pour-btn:hover { background: linear-gradient(180deg, #C07235, #9A5523); }
+    .coffee-pour-btn.is-pouring,
+    .coffee-pour-btn:active {
+      transform: scale(0.99);
+      background: linear-gradient(180deg, #8F4D1E, #733B14);
+      box-shadow: 0 2px 8px rgba(143, 77, 30, 0.28);
+    }
+    .coffee-rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .coffee-round-pill {
+      min-width: 0; padding: 8px 6px; border-radius: 12px; text-align: center;
+      border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+      font-size: 12.5px; font-weight: 700; overflow: hidden;
+    }
+    .coffee-round-idx { display: block; font-size: 11px; opacity: 0.8; margin-bottom: 2px; }
+    .coffee-round-val { display: block; font-size: 13.5px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .coffee-round-pill.is-current { border-color: #B5692D; background: var(--gold-soft); color: #8F4D1E; }
+    .coffee-round-pill.is-done { border-color: #D6C9B2; background: var(--surface); color: var(--ink); }
+    .coffee-round-pill.is-perfect { border-color: var(--jade); background: var(--jade-soft); color: var(--jade); }
+    .coffee-round-pill.is-spill { border-color: var(--coral); background: var(--coral-soft); color: var(--coral); }
+    @media (max-width: 640px) {
+      .coffee-pour-btn { padding: 14px 12px; font-size: 14.5px; }
+      .coffee-rounds { gap: 6px; }
+      .coffee-round-pill { padding: 7px 4px; }
+      .coffee-round-val { font-size: 12px; }
+    }
+    .blind10-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .blind10-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
+    .blind10-pad {
+      width: 100%; max-width: 100%; min-height: 256px; padding: 28px 20px; border-radius: 18px;
+      border: 2px solid var(--border); background: #FAF7F0; color: var(--ink);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      text-align: center; cursor: pointer; touch-action: manipulation;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.08s ease;
+    }
+    .blind10-pad:active { transform: scale(0.992); }
+    .blind10-pad:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    .blind10-pad.is-idle { background: linear-gradient(180deg, #FFFDF8, #FAF7F0); border-style: dashed; border-color: #D6C9B2; }
+    .blind10-pad.is-running { background: linear-gradient(180deg, #FFFDF8, var(--gold-soft)); border-color: var(--gold); color: var(--ink); }
+    .blind10-pad.is-blind { background: linear-gradient(180deg, #252A36, #1C2029); border-color: #1C2029; color: #FAF7F0; }
+    .blind10-pad.is-finished { background: linear-gradient(135deg, var(--jade-soft), #FFFDF8); border-color: var(--jade); color: var(--ink); }
+    .blind10-pad.is-timeout { background: linear-gradient(135deg, var(--coral-soft), #FFFDF8); border-color: var(--coral); color: var(--ink); }
+    .blind10-badge {
+      display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 800; letter-spacing: 0.04em;
+      background: rgba(28, 32, 41, 0.08); color: inherit;
+    }
+    .blind10-pad.is-blind .blind10-badge { background: rgba(250, 247, 240, 0.16); color: #FAF7F0; }
+    .blind10-clock {
+      font-size: clamp(38px, 8vw, 64px); font-weight: 900; line-height: 1.08;
+      letter-spacing: -0.02em; font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .blind10-sub { font-size: 14px; font-weight: 600; opacity: 0.88; max-width: 500px; }
+    .blind10-meter {
+      width: min(320px, 100%); height: 8px; border-radius: 999px; overflow: hidden;
+      background: rgba(28, 32, 41, 0.1); margin-top: 4px;
+    }
+    .blind10-pad.is-blind .blind10-meter { background: rgba(250, 247, 240, 0.16); }
+    .blind10-meter-fill {
+      display: block; height: 100%; width: 0%; border-radius: 999px;
+      background: var(--gold); transition: width 0.05s linear, background-color 0.2s ease;
+    }
+    .blind10-pad.is-blind .blind10-meter-fill { background: #E9DEC9; opacity: 0.45; }
+    .blind10-pad.is-finished .blind10-meter-fill { background: var(--jade); }
+    .blind10-pad.is-timeout .blind10-meter-fill { background: var(--coral); }
+    .blind10-history {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+      margin-top: 14px;
+    }
+    .blind10-pill {
+      min-width: 0; padding: 9px 6px; border-radius: 12px; text-align: center;
+      border: 1px solid var(--border); background: #FAF7F0; color: var(--muted);
+      font-size: 12px; font-weight: 700; overflow: hidden;
+    }
+    .blind10-pill-idx { display: block; font-size: 11px; opacity: 0.78; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .blind10-pill-val { display: block; font-size: 13.5px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .blind10-pill.is-done { background: var(--surface); border-color: #D6C9B2; color: var(--ink); }
+    .blind10-pill.is-best { border-color: var(--jade); background: var(--jade-soft); color: var(--jade); }
+    .blind10-pill.is-timeout { border-color: var(--coral); background: var(--coral-soft); color: var(--coral); }
+    @media (max-width: 640px) {
+      .blind10-pad { min-height: 220px; padding: 22px 14px; }
+      .blind10-history { gap: 6px; }
+      .blind10-pill { padding: 7px 4px; }
+      .blind10-pill-val { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">🎮</div>
+        <div>
+          <div class="title">PlayForge</div>
+          <div class="sub">魔性纯前端小游戏 · 一键生成 3:4 小红书成绩晒图海报</div>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="游戏切换">
+        <button class="tab active" type="button" id="tabPelican">🚲 鹈鹕骑车平衡</button>
+        <button class="tab" type="button" id="tabOffice">💼 60秒打工人生存</button>
+        <button class="tab" type="button" id="tabCircle">⭕ 完美画圆挑战</button>
+        <button class="tab" type="button" id="tabInkTown">🏘 手绘微缩造景</button>
+        <button class="tab" type="button" id="tabReflex">⚡ 毫秒反应力测试</button>
+        <button class="tab" type="button" id="tabCoffee">☕ 精准手冲咖啡</button>
+        <button class="tab" type="button" id="tabBlind10">⏱ 10秒盲按停表</button>
+        <button class="tab" type="button" id="btnSoundToggle" aria-pressed="true">🔊 音效开</button>
+      </nav>
+    </header>
+
+    <!-- GAME 1: Pelican Ride -->
+    <section id="viewPelican" class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div>
+          <h1 style="margin:0;font-size:20px">🚲 鹈鹕平衡大挑战（Pelican Ride）</h1>
+          <div class="sub">按键盘 ← / → 或点击下方左右按钮稳住重心，顶住侧风看你能骑几米！</div>
+        </div>
+        <div style="font-weight:800;font-size:16px" id="pelicanHud">距离：0 m · 最高：0 m</div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="pelicanCanvas" width="880" height="400"></canvas>
+      </div>
+
+      <div class="thumb-pad">
+        <button class="thumb-btn" type="button" id="btnTiltLeft">⬅ 向左压重心</button>
+        <button class="thumb-btn" type="button" id="btnTiltRight">向右压重心 ➡</button>
+      </div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnStartPelican">开始 / 再来一局</button>
+        <button class="btn btn-jade" type="button" id="btnPosterPelican" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="pelicanResult" class="result-box" hidden></div>
+    </section>
+
+    <!-- GAME 2: Office Chaos -->
+    <section id="viewOffice" class="card" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:20px">💼 60 秒打工人生存测试</h2>
+          <div class="sub">6 轮真实职场荒诞事件，保住理智、摸鱼值与存款，测出你的隐藏职场人格</div>
+        </div>
+        <span class="rank-tag" id="officeStepTag">第 1 / 6 关</span>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-pill"><div class="sub">🧠 理智值</div><div class="stat-num" id="stSanity">60</div></div>
+        <div class="stat-pill"><div class="sub">🐟 摸鱼值</div><div class="stat-num" id="stSlack">50</div></div>
+        <div class="stat-pill"><div class="sub">💰 存款</div><div class="stat-num" id="stSave">50</div></div>
+      </div>
+
+      <div id="officeStage">
+        <h3 id="officePrompt" style="margin:12px 0 4px;font-size:18px"></h3>
+        <div id="officeHint" class="sub"></div>
+        <div class="choice-grid" id="officeChoices"></div>
+      </div>
+
+      <div id="officeResult" class="result-box" hidden></div>
+      <div class="ctrl-bar">
+        <button class="btn" type="button" id="btnResetOffice">重新测试</button>
+        <button class="btn btn-jade" type="button" id="btnPosterOffice" hidden>🖼 生成 3:4 小红书人格海报 (PNG)</button>
+      </div>
+    </section>
+
+    <!-- GAME 3: Perfect Circle Challenge -->
+    <section id="viewCircle" class="card" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0;font-size:20px">⭕ 完美画圆大挑战（Perfect Circle）</h2>
+          <div class="sub">鼠标或手指按住屏幕，围绕中心红点一笔画圆，测测你是不是人形圆规！</div>
+        </div>
+        <div style="font-weight:800;font-size:16px" id="circleHud">圆度：--% · 最高：0.0%</div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="circleCanvas" width="880" height="440" style="display:block;width:100%;height:auto;touch-action:none;cursor:crosshair"></canvas>
+      </div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnResetCircle">清空重画</button>
+        <button class="btn btn-jade" type="button" id="btnPosterCircle" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="circleResult" class="result-box" hidden></div>
+    </section>
+
+    <!-- MODULE 4: Inkline Town — Hand-Drawn Isometric Miniature & 4K Wallpaper Studio -->
+    <section id="viewInkTown" class="card" hidden>
+      <div class="inktown-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">🏘 手绘微缩造景（Inkline Town）</h2>
+          <div class="sub">点按或拖动落笔铺设等距手绘建筑，右键或橡皮擦拆除，一键导出 3:4 / 9:16 / 16:9 高清手账壁纸</div>
+        </div>
+        <div class="inktown-hud" id="inkTownHud">已落笔：0 / 49 格 · 午后</div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="inkTownCanvas" class="inktown-canvas" width="880" height="520" style="display:block;width:100%;height:auto;touch-action:none"></canvas>
+      </div>
+
+      <div class="inktown-panel">
+        <div class="inktown-row">
+          <span class="inktown-label">🧱 建筑与景观积木（16 种手绘线稿）</span>
+          <button class="inktown-pill is-eraser" type="button" id="btnInkEraser" aria-pressed="false">🧽 橡皮擦模式</button>
+        </div>
+        <div class="inktown-palette" id="inkTilePalette" role="group" aria-label="建筑积木选择"></div>
+
+        <div class="inktown-row">
+          <span class="inktown-label">🌤 情绪光影</span>
+          <div class="inktown-pills" id="inkMoodBar" role="group" aria-label="情绪光影切换">
+            <button class="inktown-pill" type="button" data-mood="dawn">🌫 晨雾</button>
+            <button class="inktown-pill active" type="button" data-mood="afternoon">☀️ 午后</button>
+            <button class="inktown-pill" type="button" data-mood="sunset">🌇 落日</button>
+            <button class="inktown-pill" type="button" data-mood="snow">❄️ 雪夜</button>
+          </div>
+        </div>
+
+        <div class="inktown-row">
+          <span class="inktown-label">🏛 建筑风格包</span>
+          <div class="inktown-pills" id="inkStyleBar" role="group" aria-label="建筑风格包切换">
+            <button class="inktown-pill active" type="button" data-style="classic">✏️ 素雅手绘</button>
+            <button class="inktown-pill is-pro" type="button" data-style="jiangnan">🏮 江南水乡<span class="inktown-badge">Pro</span></button>
+            <button class="inktown-pill is-pro" type="button" data-style="kyoto">⛩ 京都町屋<span class="inktown-badge">Pro</span></button>
+            <button class="inktown-pill is-pro" type="button" data-style="europe">🏰 欧洲古镇<span class="inktown-badge">Pro</span></button>
+          </div>
+        </div>
+
+        <div class="ctrl-bar" style="margin-top:0">
+          <div class="inktown-pills">
+            <button class="btn btn-primary" type="button" id="btnDailyTown">🗓 一键生成今日小城</button>
+            <button class="btn" type="button" id="btnRandomTown">🎲 随机灵感</button>
+            <button class="btn" type="button" id="btnClearTown">🧹 清空画布</button>
+          </div>
+        </div>
+
+        <div class="inktown-box">
+          <div class="inktown-input-row">
+            <label class="inktown-label" for="inkStampInput">🖋 建筑师手账印章</label>
+            <input class="inktown-input" id="inkStampInput" type="text" maxlength="24" value="精神避难所 · 今日小城" placeholder="输入手账印章文案（最多 24 字）" />
+          </div>
+
+          <div class="inktown-row">
+            <span class="inktown-label">📐 导出规格</span>
+            <div class="inktown-pills" id="inkRatioBar" role="group" aria-label="壁纸导出比例">
+              <button class="inktown-pill active" type="button" data-ratio="3:4">小红书 3:4</button>
+              <button class="inktown-pill" type="button" data-ratio="9:16">手机锁屏 9:16</button>
+              <button class="inktown-pill" type="button" data-ratio="16:9">桌面 16:9</button>
+            </div>
+          </div>
+
+          <div class="inktown-export-actions">
+            <button class="btn btn-jade" type="button" id="btnExportInk1080">🖼 免费导出 1080P 壁纸</button>
+            <button class="btn btn-primary" type="button" id="btnExportInk4K">✨ 导出 4K 无水印壁纸 (Pro)</button>
+          </div>
+        </div>
+
+        <div class="inktown-box">
+          <div class="inktown-input-row">
+            <label class="inktown-label" for="inkUnlockCode">🔑 离线 Pro 激活码</label>
+            <input class="inktown-input" id="inkUnlockCode" type="text" maxlength="24" placeholder="PF4K-XXXX-XXXX-CCCC（纯本地校验）" autocomplete="off" />
+            <button class="btn" type="button" id="btnUnlockInkPro">激活 Pro</button>
+          </div>
+          <p class="inktown-status" id="inkUnlockStatus">当前为免费版：支持 1080P 导出与「素雅手绘」风格；输入离线激活码可解锁 4K 无水印三端导出与 3 套 Pro 风格包。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- GAME 5: Reflex Bench — Millisecond Reaction Speed Test -->
+    <section id="viewReflex" class="card" hidden>
+      <div class="reflex-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">⚡ 毫秒反应力测试（Reflex Bench）</h2>
+          <div class="sub">共 5 轮随机延时防预判：红屏稳住别动，变绿瞬间点击面板或按 Space / Enter！</div>
+        </div>
+        <div class="reflex-hud" id="reflexHud">第 0 / 5 轮 · 最佳：-- ms</div>
+      </div>
+
+      <button type="button" id="reflexPad" class="reflex-pad is-idle" style="touch-action:manipulation" aria-live="polite">
+        <span class="reflex-badge" id="reflexPadBadge">READY · 5 轮测速</span>
+        <span class="reflex-main" id="reflexPadMain">点击面板或按 Space 开始</span>
+        <span class="reflex-sub" id="reflexPadSub">等待珊瑚红转为翡翠绿的瞬间出手，提前抢跑将判犯规重测</span>
+      </button>
+
+      <div class="reflex-rounds" id="reflexRounds" aria-label="5 轮反应耗时记录"></div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnResetReflex">重新测试</button>
+        <button class="btn btn-jade" type="button" id="btnPosterReflex" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="reflexResult" class="result-box" hidden></div>
+    </section>
+
+    <!-- GAME 6: Coffee Pour — Precision Pour-Over Coffee Challenge -->
+    <section id="viewCoffee" class="card" hidden>
+      <div class="coffee-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">☕ 精准手冲咖啡（Coffee Pour）</h2>
+          <div class="sub">共 3 轮挑战：长按下方按钮、画布或 Space 键注水，松手后有 0.22 秒水柱下落惯性，精准停在虚线刻度！</div>
+        </div>
+        <div class="coffee-hud" id="coffeeHud">第 1 / 3 轮 · 目标：--% · 最高：0.0%</div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="coffeeCanvas" class="coffee-canvas" width="880" height="440" style="display:block;width:100%;height:auto;touch-action:none"></canvas>
+      </div>
+
+      <div class="coffee-pour-wrap">
+        <button class="coffee-pour-btn" type="button" id="btnPourCoffee" style="user-select:none;touch-action:none">☕ 按住倾倒手冲咖啡（或长按画布 / Space）</button>
+        <div class="coffee-rounds" id="coffeeRounds" aria-label="3 轮手冲精准度记录"></div>
+      </div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnResetCoffee">重新手冲</button>
+        <button class="btn btn-jade" type="button" id="btnPosterCoffee" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="coffeeResult" class="result-box" hidden></div>
+    </section>
+
+    <!-- GAME 7: Blind 10.00s — 10.00s Blind Stopwatch Challenge -->
+    <section id="viewBlind10" class="card" hidden>
+      <div class="blind10-head">
+        <div>
+          <h2 style="margin:0;font-size:20px">⏱ 10.00 秒盲按停表（Blind 10.00s）</h2>
+          <div class="sub">前 3 秒清晰走表并附轻柔节拍音，3 秒后秒表遮罩隐藏——全凭心算在恰好 10.00 秒急停！</div>
+        </div>
+        <div class="blind10-hud" id="blind10Hud">最佳误差：-- ms · 历史次数：0 次</div>
+      </div>
+
+      <button type="button" id="blind10Pad" class="blind10-pad is-idle" style="touch-action:manipulation;user-select:none" aria-live="polite">
+        <span class="blind10-badge" id="blind10Badge">READY · 目标 10.00 秒</span>
+        <span class="blind10-clock" id="blind10Clock">00.00 s</span>
+        <span class="blind10-sub" id="blind10Sub">点击面板或按 Space / Enter 启动停表，3.00 秒后进入盲测默数</span>
+        <span class="blind10-meter" aria-hidden="true"><span class="blind10-meter-fill" id="blind10MeterFill"></span></span>
+      </button>
+
+      <div class="blind10-history" id="blind10History" aria-label="最近 5 次盲按尝试记录"></div>
+
+      <div class="ctrl-bar">
+        <button class="btn btn-primary" type="button" id="btnResetBlind10">重新挑战</button>
+        <button class="btn btn-jade" type="button" id="btnPosterBlind10" hidden>🖼 生成 3:4 小红书成绩海报 (PNG)</button>
+      </div>
+
+      <div id="blind10Result" class="result-box" hidden></div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+  <script src="desktop-updater.js" defer></script>
+</body>
+</html>

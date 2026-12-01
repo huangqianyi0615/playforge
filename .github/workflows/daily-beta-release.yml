@@ -1,0 +1,86 @@
+name: Daily Auto-Release (GateLoop Sync)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump level"
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+  schedule:
+    - cron: "0 20 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-tag:
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_DAILY_RELEASE == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.bump.outputs.should_release }}
+      next_tag: ${{ steps.bump.outputs.next_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version when new commits exist since last tag
+        id: bump
+        shell: bash
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 --match "v*" 2>/dev/null || echo "")
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -n "$LAST_TAG" ]; then
+            NEW_COMMITS=$(git rev-list "${LAST_TAG}..HEAD" --count)
+            if [ "$NEW_COMMITS" -eq 0 ]; then
+              echo "No new commits since ${LAST_TAG}; skipping daily release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          CUR=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          NEXT=$(python3 - "$CUR" "${{ inputs.bump || 'patch' }}" << 'PY'
+          import sys
+          maj, min_, pat = [int(x) for x in sys.argv[1].split(".")]
+          mode = sys.argv[2]
+          if mode == "minor":
+              min_ += 1; pat = 0
+          else:
+              pat += 1
+          print(f"{maj}.{min_}.{pat}")
+          PY
+          )
+          TAG="v${NEXT}"
+          python3 - "$NEXT" << 'PY'
+          import json, re, sys, pathlib
+          ver = sys.argv[1]
+          p_conf = pathlib.Path("src-tauri/tauri.conf.json")
+          conf = json.loads(p_conf.read_text(encoding="utf-8"))
+          conf["version"] = ver
+          p_conf.write_text(json.dumps(conf, ensure_ascii=False, indent=2) + "
+", encoding="utf-8")
+          p_cargo = pathlib.Path("src-tauri/Cargo.toml")
+          cargo = p_cargo.read_text(encoding="utf-8")
+          cargo = re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{ver}"', cargo, count=1)
+          p_cargo.write_text(cargo, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src-tauri/tauri.conf.json src-tauri/Cargo.toml
+          git commit -m "chore(release): bump desktop version to ${TAG} [skip ci]"
+          git tag "$TAG"
+          git push origin HEAD:main
+          git push origin "$TAG"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "next_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  call-release:
+    needs: prepare-tag
+    if: needs.prepare-tag.outputs.should_release == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag_name: ${{ needs.prepare-tag.outputs.next_tag }}
+    secrets: inherit
