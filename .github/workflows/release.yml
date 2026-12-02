@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v0.2.1; leave empty to use src-tauri/tauri.conf.json version)"
+        description: "Release tag (e.g. v0.3.0; leave empty to use src-tauri/tauri.conf.json version)"
         required: false
         default: ""
   workflow_call:
@@ -38,6 +38,7 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/desktop-shell.js
+          node --check web/arcade-hub.js
           python3 -m compileall -q playforge tests
           python3 -m unittest discover -s tests -v
       - name: Resolve release tag & ensure release exists (prevents matrix race)
@@ -96,7 +97,7 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const ver = (process.argv[1] || "0.2.1").replace(/^v/, "").split("-")[0];
+            const ver = (process.argv[1] || "0.3.0").replace(/^v/, "").split("-")[0];
             const confPath = "src-tauri/tauri.conf.json";
             const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
             conf.version = ver;
@@ -170,7 +171,7 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const ver = (process.argv[1] || "0.2.1").replace(/^v/, "").split("-")[0];
+            const ver = (process.argv[1] || "0.3.0").replace(/^v/, "").split("-")[0];
             const shellPath = "web/desktop-shell.js";
             const shell = fs.readFileSync(shellPath, "utf8").replace(/const\s+DEFAULT_APP_VERSION\s*=\s*"[^"]+";/, `const DEFAULT_APP_VERSION = "${ver}";`);
             fs.writeFileSync(shellPath, shell);

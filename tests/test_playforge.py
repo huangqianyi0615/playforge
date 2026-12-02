@@ -1267,7 +1267,7 @@ class PlayForgeTest(unittest.TestCase):
         self.assertIn("kCtx.fillText(K.lastRoundBanner, bx + 14, by + 23, bw - 28);", draw_block)
 
     def test_four_end_version_alignment_and_tauri_rust_backend_contract(self) -> None:
-        expected_ver = "0.2.1"
+        expected_ver = "0.3.0"
         tauri_conf = json.loads((REPO_ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
         cargo_toml = (REPO_ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
         lib_rs = (REPO_ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
@@ -1604,6 +1604,8 @@ class PlayForgeTest(unittest.TestCase):
             WEB_DIR / "app.js",
             WEB_DIR / "desktop-shell.css",
             WEB_DIR / "desktop-shell.js",
+            WEB_DIR / "arcade-hub.css",
+            WEB_DIR / "arcade-hub.js",
             WEB_DIR / "manifest.webmanifest",
             REPO_ROOT / "tests" / "test_playforge.py",
         ]
@@ -1611,6 +1613,158 @@ class PlayForgeTest(unittest.TestCase):
             raw = p.read_bytes()
             self.assertNotIn(b"\r", raw, f"CRLF detected in {p.relative_to(REPO_ROOT)}")
             self.assertNotIn(b"\t", raw, f"Literal Tab detected in {p.relative_to(REPO_ROOT)}")
+
+    def test_v030_arcade_hub_markup_assets_zero_url_xmlns_and_http_serving(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        hub_css = (WEB_DIR / "arcade-hub.css").read_text(encoding="utf-8")
+        hub_js = (WEB_DIR / "arcade-hub.js").read_text(encoding="utf-8")
+        app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+        # 1. Zero http(s):// and zero xmlns= across HTML, app.js, arcade-hub.css, arcade-hub.js
+        for content in (html, app_js, hub_css, hub_js):
+            self.assertNotIn("http://", content)
+            self.assertNotIn("https://", content)
+            self.assertNotIn("xmlns=", content)
+
+        # 2. Zero forbidden monetization terms in arcade-hub assets
+        for forbidden in ("CDK", "激活码", "卡密"):
+            self.assertNotIn(forbidden, hub_css)
+            self.assertNotIn(forbidden, hub_js)
+
+        # 3. Link/script ordering and v0.3.0 DOM mount points in web/index.html
+        self.assertLess(html.index('href="desktop-shell.css"'), html.index('href="arcade-hub.css"'))
+        self.assertLess(html.index('src="desktop-shell.js"'), html.index('src="arcade-hub.js"'))
+        self.assertIn('<script src="arcade-hub.js" defer></script>', html)
+        self.assertLess(html.index('</header>'), html.index('id="pfArcadeHub"'))
+        self.assertLess(html.index('id="pfArcadeHub"'), html.index('id="viewPelican"'))
+        self.assertLess(html.index('id="viewHue"'), html.index('id="pfStageDock"'))
+        self.assertLess(html.index('id="pfTopSoundBtn"'), html.index('id="pfDesktopUpdateBtn"'))
+
+        for token in (
+            'id="pfBackHubBtn"',
+            'class="pf-back-full"',
+            'class="pf-back-short"',
+            'id="pfQuickSwitchBtn"',
+            'aria-haspopup="menu"',
+            'id="pfTopSoundBtn"',
+            'title="切换复古音效"',
+            'id="pfQuickMenu"',
+            'role="menu"',
+            'id="pfArcadeHub"',
+            'id="pfStageDock"',
+            '<header class="topbar">',
+        ):
+            self.assertIn(token, html)
+
+        # 4. Local HTTP server serves arcade-hub.css and arcade-hub.js for GET & HEAD
+        srv = create_server("127.0.0.1", 0)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+            for asset_path, expected_prefix in (
+                ("/arcade-hub.css", "text/css"),
+                ("/arcade-hub.js", "javascript"),
+            ):
+                for method in ("GET", "HEAD"):
+                    req = urllib.request.Request(f"{base}{asset_path}", method=method)
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertIn(expected_prefix, r.headers.get("Content-Type", ""))
+                        self.assertGreater(int(r.headers.get("Content-Length", "0")), 0)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_v030_arcade_hub_nine_svg_covers_storage_parsers_and_dual_mode_engine(self) -> None:
+        hub_js = (WEB_DIR / "arcade-hub.js").read_text(encoding="utf-8")
+        hub_css = (WEB_DIR / "arcade-hub.css").read_text(encoding="utf-8")
+
+        # 1. All 9 bespoke SVG covers present with 320x200 viewBox
+        self.assertEqual(hub_js.count('viewBox="0 0 320 200"'), 9)
+        for game_key in ("pelican", "office", "circle", "inktown", "reflex", "coffee", "blind10", "cake", "hue"):
+            self.assertIn(f'key: "{game_key}"', hub_js)
+            self.assertIn(f"{game_key}: [", hub_js)
+
+        # 2. All 9 storage keys parsed, including blind10 zero-error support and inktown saved flag
+        for token in (
+            '"pf_pelican_best"',
+            '"pf_office_best"',
+            '"pf_circle_best"',
+            '"pf_inktown_state"',
+            '"pf_inktown_pro"',
+            '"pf_reflex_best"',
+            '"pf_coffee_best"',
+            '"pf_blind10_best"',
+            '"pf_cake_best"',
+            '"pf_hue_best"',
+            "parsed.saved === true",
+            "Number.isFinite(n) && n >= 0",
+            "BEST ±",
+            "待挑战",
+            "function pickDailyGameKey(",
+            "function applyCategoryFilter(",
+            "function renderStageDock(",
+            "function openQuickMenu(",
+            "function closeQuickMenu(",
+            "function enterHub(",
+            "function enterStage(",
+            'document.body.classList.add("pf-v3-ready")',
+            'document.body.dataset.pfMode = "hub"',
+            'document.body.dataset.pfMode = "stage"',
+            'document.body.dataset.pfOverlayOpen = "1"',
+            "pfUpdateCenterModal",
+            "posterModal",
+            "stopImmediatePropagation()",
+            'window.addEventListener("playforge:sound"',
+            'window.addEventListener("playforge:storage"',
+            'window.addEventListener("blur"',
+        ):
+            self.assertIn(token, hub_js)
+
+        # 3. Dual-mode layout, responsive cartridge grid, z-index layering, and reduced motion in arcade-hub.css
+        for token in (
+            "body.pf-v3-ready .topbar",
+            "display: none !important;",
+            'body.pf-v3-ready[data-pf-mode="hub"] .wrap',
+            'body.pf-v3-ready[data-pf-mode="stage"] .wrap',
+            "z-index: 950;",
+            "grid-template-columns: repeat(3, minmax(0, 1fr));",
+            "grid-template-columns: repeat(2, minmax(0, 1fr));",
+            "font-variant-numeric: tabular-nums;",
+            "@media (max-width: 640px)",
+            "@media (max-width: 520px)",
+            "@media (prefers-reduced-motion: reduce)",
+        ):
+            self.assertIn(token, hub_css)
+
+    def test_v030_app_bridge_office_persistence_input_guard_and_ci_check(self) -> None:
+        app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        shell_js = (WEB_DIR / "desktop-shell.js").read_text(encoding="utf-8")
+        rel_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+        # 1. Real-time storage/sound events, office best persistence via safeStorage, and no bare localStorage
+        self.assertIn('new CustomEvent("playforge:storage"', app_js)
+        self.assertIn('new CustomEvent("playforge:sound"', app_js)
+        self.assertIn('safeStorageGet("pf_office_best"', app_js)
+        self.assertIn('safeStorageSet("pf_office_best"', app_js)
+        self.assertNotIn('localStorage.getItem("pf_office_best")', app_js)
+        self.assertNotIn('localStorage.setItem("pf_office_best"', app_js)
+
+        # 2. Global keyboard stage-input guard on all 4 game keydown listeners & app bridge exposure
+        self.assertIn("function isStageInputBlocked()", app_js)
+        self.assertEqual(app_js.count("if (isStageInputBlocked()) return;"), 4)
+        self.assertIn("function pauseActiveTimers()", app_js)
+        self.assertIn("I.hoverCell = null;", app_js)
+        self.assertIn("if (isP) drawPelicanScene();", app_js)
+        self.assertIn("window.__PLAYFORGE_APP__ = {", app_js)
+
+        # 3. Changelog v0.3.0 entry before v0.2.1 and CI syntax check for arcade-hub.js
+        self.assertIn('const DEFAULT_APP_VERSION = "0.3.0";', shell_js)
+        self.assertLess(shell_js.index('"0.3.0"'), shell_js.index('"0.2.1"'))
+        self.assertIn("node --check web/arcade-hub.js", rel_yml)
+        self.assertIn('"0.3.0"', rel_yml)
 
 
 if __name__ == "__main__":

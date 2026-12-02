@@ -15,6 +15,7 @@
   function safeStorageSet(key, value) {
     try {
       window.localStorage.setItem(key, String(value));
+      try { window.dispatchEvent(new CustomEvent("playforge:storage", { detail: { key } })); } catch (_) {}
       return true;
     } catch (_) {
       return false;
@@ -209,6 +210,7 @@
     const isMuted = SoundFX.isMuted();
     btn.textContent = isMuted ? "🔇 静音" : "🔊 音效开";
     btn.setAttribute("aria-pressed", isMuted ? "false" : "true");
+    try { window.dispatchEvent(new CustomEvent("playforge:sound", { detail: { muted: isMuted } })); } catch (_) {}
   }
 
   // --- Shared 3:4 (900x1200) Viral Result Poster Generator + Preview Modal ---
@@ -865,6 +867,20 @@
       else if (O.slack >= 75 && O.save >= 50) { title = "带薪摸鱼太极宗师"; tier = "S"; quote = "工位上看似敲得飞起，实则精准卡点下班零内耗。"; }
       else if (O.save >= 75) { title = "搞钱机器铁血打工人"; tier = "A"; quote = "情绪可以不要，但绩效奖金一分不能少。"; }
       else if (O.sanity >= 70) { title = "职场防PUA禅修大师"; tier = "A"; quote = "左耳进右耳出，情绪稳定到让周会失去意义。"; }
+
+      let prevBestScore = -1;
+      try {
+        const rawOfficeBest = safeStorageGet("pf_office_best", "");
+        if (rawOfficeBest) {
+          const parsedOfficeBest = JSON.parse(rawOfficeBest);
+          if (parsedOfficeBest && Number.isFinite(Number(parsedOfficeBest.score))) {
+            prevBestScore = Number(parsedOfficeBest.score);
+          }
+        }
+      } catch (_) {}
+      if (score > prevBestScore) {
+        safeStorageSet("pf_office_best", JSON.stringify({ score, tier, title }));
+      }
 
       O.lastSpec = {
         gameTitle: "💼 60 秒打工人生存测试",
@@ -5336,6 +5352,19 @@
     }
   }
 
+  function isStageInputBlocked() {
+    const ds = document.body && document.body.dataset;
+    return Boolean(ds && (ds.pfMode === "hub" || ds.pfOverlayOpen === "1"));
+  }
+
+  function pauseActiveTimers() {
+    stopPelican();
+    cancelReflexWaitIfActive();
+    cancelCoffeePourAndLoop();
+    cancelBlind10IfRunning();
+    cancelHueIfRunning();
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     const tabP = document.getElementById("tabPelican");
     const tabO = document.getElementById("tabOffice");
@@ -5390,12 +5419,14 @@
         I.painting = false;
         I.pointerId = null;
         I.lastPaintedKey = "";
+        I.hoverCell = null;
       }
       if (!isR) cancelReflexWaitIfActive();
       if (!isK) cancelCoffeePourAndLoop();
       if (!isB) cancelBlind10IfRunning();
       if (!isCk) cancelCakeSliceAndAnim();
       if (!isH) cancelHueIfRunning();
+      if (isP) drawPelicanScene();
       if (isC) drawCircleScene();
       if (isI) drawInkTownScene();
       if (isR) {
@@ -5438,6 +5469,18 @@
       });
     }
 
+    window.__PLAYFORGE_APP__ = {
+      switchTab,
+      pauseActiveTimers,
+      toggleSound: () => {
+        const btn = document.getElementById("btnSoundToggle");
+        if (btn) btn.click();
+      },
+      isMuted: () => Boolean(SoundFX.isMuted()),
+      safeStorageGet,
+      closePosterModal
+    };
+
     document.getElementById("btnStartPelican").addEventListener("click", startPelican);
     const leftBtn = document.getElementById("btnTiltLeft");
     const rightBtn = document.getElementById("btnTiltRight");
@@ -5470,6 +5513,7 @@
     window.addEventListener("keydown", e => {
       if (vP.hidden) return;
       if (posterModalEl && !posterModalEl.hidden) return;
+      if (isStageInputBlocked()) return;
       const key = (e.key || "").toLowerCase();
       if (P.running && (key === "arrowleft" || key === "arrowright")) {
         e.preventDefault();
@@ -5966,6 +6010,7 @@
     window.addEventListener("keydown", (e) => {
       if (!vR || vR.hidden) return;
       if (posterModalEl && !posterModalEl.hidden) return;
+      if (isStageInputBlocked()) return;
       const isSpace = e.key === " " || e.code === "Space";
       const isEnter = e.key === "Enter";
       if (!isSpace && !isEnter) return;
@@ -6050,6 +6095,7 @@
     window.addEventListener("keydown", (e) => {
       if (!vK || vK.hidden) return;
       if (posterModalEl && !posterModalEl.hidden) return;
+      if (isStageInputBlocked()) return;
       const isSpace = e.key === " " || e.code === "Space";
       if (!isSpace) return;
       const targetEl = e.target;
@@ -6109,6 +6155,7 @@
     window.addEventListener("keydown", (e) => {
       if (!vB || vB.hidden) return;
       if (posterModalEl && !posterModalEl.hidden) return;
+      if (isStageInputBlocked()) return;
       const isSpace = e.key === " " || e.code === "Space";
       const isEnter = e.key === "Enter";
       if (!isSpace && !isEnter) return;

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const DEFAULT_APP_VERSION = "0.2.1";
+  const DEFAULT_APP_VERSION = "0.3.0";
   const DEFAULT_REPO_SLUG = "huangqianyi0615/playforge";
   const REPO_URL_PREFIX = "https://github.com/huangqianyi0615/playforge";
   const DEFAULT_RELEASES_URL = "https://github.com/huangqianyi0615/playforge/releases";
@@ -11,6 +11,16 @@
   const PAGES_URL_PREFIX = "https://huangqianyi0615.github.io/playforge";
 
   const BUILTIN_CHANGELOG = [
+    {
+      version: "0.3.0",
+      date: "2026-12-02",
+      highlights: [
+        "全新双态「实体卡带游戏大厅 + 沉浸单游戏舞台」架构：启动直达 3×3 温暖编辑部纸感卡带大厅，9 幅纯离线手绘风矢量版画封面告别文字标签墙",
+        "新增「今日推荐挑战」横卡、9 键实时 BEST 成绩徽章与「已探索 X / 9」点阵进度灯，补齐 60 秒打工人生存最佳成绩持久化",
+        "支持按「物理手感 / 极限反应 / 创意造景」分类筛选与「随机来一款」一键开玩，内置零溢出 390px 手机端双列卡带自适应",
+        "单游戏舞台升级顶栏返回大厅、快速切换浮层菜单（自动暂停定时类游戏 + Esc 协调防键盘穿透）、紧凑静音按钮与底部三段式连刷导航栏"
+      ]
+    },
     {
       version: "0.2.1",
       date: "2026-12-01",

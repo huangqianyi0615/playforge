@@ -15,6 +15,7 @@
   <title>PlayForge 🎮 — 创意物理小游戏 & 小红书 3:4 晒图海报工坊</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="desktop-shell.css" />
+  <link rel="stylesheet" href="arcade-hub.css" />
   <style>
     .inktown-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .inktown-hud { font-weight: 800; font-size: 15px; color: var(--ink); }
@@ -305,12 +306,25 @@
       <span class="pf-db-mark" aria-hidden="true">🎮</span>
       <span class="pf-db-name">PlayForge</span>
       <span class="pf-db-tag">创意游乐场</span>
+      <button type="button" class="pf-db-nav-btn pf-db-back-btn" id="pfBackHubBtn" title="返回游戏大厅" aria-label="返回游戏大厅" hidden>
+        <svg class="pf-ico pf-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        <span class="pf-back-full">返回大厅</span>
+        <span class="pf-back-short">大厅</span>
+      </button>
+      <button type="button" class="pf-db-nav-btn pf-db-quick-btn" id="pfQuickSwitchBtn" aria-haspopup="menu" aria-expanded="false" title="快速切换小游戏" hidden>
+        <span class="pf-quick-label" id="pfQuickSwitchLabel">选择游戏</span>
+        <svg class="pf-ico pf-ico-sm pf-quick-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
     </div>
     <div class="pf-db-drag" id="pfDragSpacer" data-tauri-drag-region aria-hidden="true"></div>
     <div class="pf-db-right">
+      <button type="button" class="pf-db-sound-btn" id="pfTopSoundBtn" aria-pressed="false" title="切换复古音效" aria-label="切换复古音效">
+        <svg class="pf-ico pf-ico-sm pf-ico-sound-on" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg class="pf-ico pf-ico-sm pf-ico-sound-off" viewBox="0 0 24 24" aria-hidden="true" hidden><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+      </button>
       <button type="button" class="pf-db-update-btn" id="pfDesktopUpdateBtn" title="打开更新中心" aria-label="打开更新中心">
         <svg class="pf-ico pf-ico-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/></svg>
-        <span class="pf-db-ver" id="pfDesktopUpdateLabel">v0.2.1</span>
+        <span class="pf-db-ver" id="pfDesktopUpdateLabel">v0.3.0</span>
         <span class="pf-db-dot" id="pfDesktopUpdateDot" hidden></span>
       </button>
       <div class="pf-win-controls" id="pfWinControls" hidden>
@@ -320,6 +334,7 @@
       </div>
     </div>
   </div>
+  <div class="pf-quick-menu" id="pfQuickMenu" role="menu" aria-label="快速切换小游戏" hidden></div>
   <div class="wrap">
     <header class="topbar">
       <div class="brand">
@@ -342,6 +357,8 @@
         <button class="tab" type="button" id="btnSoundToggle" aria-pressed="true">🔊 音效开</button>
       </nav>
     </header>
+
+    <section class="pf-arcade-hub" id="pfArcadeHub" aria-label="PlayForge 游戏大厅"></section>
 
     <!-- GAME 1: Pelican Ride -->
     <section id="viewPelican" class="card">
@@ -632,8 +649,11 @@
 
       <div id="hueResult" class="result-box" hidden></div>
     </section>
+
+    <nav class="pf-stage-dock" id="pfStageDock" aria-label="连刷切换导航" hidden></nav>
   </div>
   <script src="app.js"></script>
   <script src="desktop-shell.js" defer></script>
+  <script src="arcade-hub.js" defer></script>
 </body>
 </html>
